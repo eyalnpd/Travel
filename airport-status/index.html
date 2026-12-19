@@ -45,6 +45,7 @@ h1{margin:0;font-size:28px}.sub{font-size:14px;color:var(--mute);margin-top:2px}
 .note{font-size:12px;color:var(--mute);margin-top:10px}
 select.in{appearance:none}
 [hidden]{display:none!important}
+.ver{font-size:11px;color:#6f7da3;text-align:center;margin-top:14px}
 </style>
 </head>
 <body>
@@ -71,7 +72,9 @@ select.in{appearance:none}
 <div id="saved"></div>
 <div class="note">For United, enter From and To to get a direct link to United's page, which shows the aircraft and where it is coming from. Other links open FlightAware and Flightradar24.</div>
 </div>
+<div class="ver" id="ver"></div>
 <script>
+const VERSION='v1.3 · Dec 19, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -175,6 +178,7 @@ $('look').onclick=()=>{const n=$('fn').value.replace(/\D/g,''),o=$('fo').value.t
   const date=ymd(day);if(!saved.some(x=>x.c===sel&&x.n===n&&x.date===date))saved.unshift({c:sel,n,o,d:dd,date});sv('flights',saved);
   $('res').innerHTML=`<div class="row" style="display:block"><div class="c" style="width:auto">${sel} ${n}</div><div class="d">${day?'Tomorrow':'Today'} · ${lab(day)}</div>${links(sel,n,o,dd,date)}</div>`;fl()};
 fl();
+$('ver').textContent='Travel Status '+VERSION;
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 refresh();setInterval(refresh,60000);
 </script>
