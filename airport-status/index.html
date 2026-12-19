@@ -74,7 +74,7 @@ select.in{appearance:none}
 </div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='v1.3 · Dec 19, 2026';
+const VERSION='v1.4 · Dec 19, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -150,10 +150,11 @@ document.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('.seg button').forEach(x=>x.classList.toggle('on',x===b));
   $('v-air').hidden=b.dataset.v!=='air';$('v-fl').hidden=b.dataset.v!=='fl'});
 // ---- flights
-const AIR=[['AA','American','AAL','https://www.aa.com/travelInformation/flights/status'],['UA','United','UAL','https://www.united.com/en/us/flightstatus'],['DL','Delta','DAL','https://www.delta.com/flightstatus']];
+const AIR=[['UA','United','UAL','https://www.united.com/en/us/flightstatus'],['DL','Delta','DAL','https://www.delta.com/flightstatus'],['AA','American','AAL','https://www.aa.com/travelInformation/flights/status']];
 const MORE=[['WN','Southwest','SWA'],['B6','JetBlue','JBU'],['AS','Alaska','ASA'],['NK','Spirit','NKS'],['F9','Frontier','FFT'],['G4','Allegiant','AAY'],['HA','Hawaiian','HAL'],['SY','Sun Country','SCX'],['AC','Air Canada','ACA'],['BA','British Airways','BAW'],['LH','Lufthansa','DLH'],['AF','Air France','AFR'],['KL','KLM','KLM'],['EK','Emirates','UAE'],['QR','Qatar','QTR'],['NZ','Air New Zealand','ANZ'],['AM','Aeromexico','AMX'],['AV','Avianca','AVA']];
+const DEF=['UA','DL','AA'];
 const ALL=AIR.concat(MORE),air=c=>ALL.find(a=>a[0]===c);
-let chips=ld('chips',['AA','UA','DL']),sel=ld('sel','UA'),day=0,saved=ld('flights',[]);
+let chips=ld('chips',['UA','DL','AA']),sel=ld('sel','UA'),day=0,saved=ld('flights',[]);
 const ymd=o=>{const d=new Date();d.setDate(d.getDate()+o);return d.toISOString?new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,10):''};
 const lab=o=>{const d=new Date();d.setDate(d.getDate()+o);return d.toLocaleDateString([], {month:'short',day:'numeric'})};
 function links(c,n,o,d,dt){const a=air(c),f=c+n;const u=(c==='UA'&&o&&d&&dt)?`https://www.united.com/en/us/flightstatus/details/${n}/${dt}/${o}/${d}/UA`:null;
@@ -177,6 +178,7 @@ $('d0').onclick=()=>{day=0;fl()};$('d1').onclick=()=>{day=1;fl()};
 $('look').onclick=()=>{const n=$('fn').value.replace(/\D/g,''),o=$('fo').value.trim().toUpperCase().slice(0,3),dd=$('fd').value.trim().toUpperCase().slice(0,3);if(!n){$('fn').focus();return}
   const date=ymd(day);if(!saved.some(x=>x.c===sel&&x.n===n&&x.date===date))saved.unshift({c:sel,n,o,d:dd,date});sv('flights',saved);
   $('res').innerHTML=`<div class="row" style="display:block"><div class="c" style="width:auto">${sel} ${n}</div><div class="d">${day?'Tomorrow':'Today'} · ${lab(day)}</div>${links(sel,n,o,dd,date)}</div>`;fl()};
+chips=DEF.concat(chips.filter(c=>!DEF.includes(c)));sv('chips',chips);
 fl();
 $('ver').textContent='Travel Status '+VERSION;
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
