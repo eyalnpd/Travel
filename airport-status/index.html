@@ -30,14 +30,47 @@ h1{margin:0;font-size:28px}.sub{font-size:14px;color:var(--mute);margin-top:2px}
 .my .l{font-size:12px;color:var(--mute);text-transform:uppercase;width:52px}.my .a{flex:1;font-size:16px;font-weight:700}
 .foot{font-size:12px;color:var(--mute);text-align:center;margin-top:18px}
 .empty{color:var(--mute);text-align:center;padding:24px 0}
+
+.seg{display:flex;background:var(--card);border-radius:12px;padding:3px;margin-bottom:14px}
+.seg button{flex:1;border:0;background:none;color:var(--mute);padding:9px;border-radius:10px;font-size:15px;font-weight:600}
+.seg button.on{background:#2b4fff;color:#fff}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 14px}
+.chip{border:0;background:var(--card);color:var(--mute);border-radius:99px;padding:9px 14px;font-size:15px;font-weight:600}
+.chip.on{background:#2b4fff;color:#fff}
+.in{width:100%;background:var(--card);border:1px solid #26335a;color:var(--tx);border-radius:12px;padding:13px;font-size:18px;margin-bottom:12px}
+.two{display:flex;gap:8px;margin-bottom:12px}.two button{flex:1}
+.go{width:100%;border:0;background:#2b4fff;color:#fff;border-radius:12px;padding:14px;font-size:17px;font-weight:700}
+.lk{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.lk a{background:#22305a;color:#dfe7ff;text-decoration:none;border-radius:10px;padding:9px 12px;font-size:14px;font-weight:600}
+.note{font-size:12px;color:var(--mute);margin-top:10px}
+select.in{appearance:none}
+[hidden]{display:none!important}
 </style>
 </head>
 <body>
+<div class="seg"><button class="on" data-v="air">Airports</button><button data-v="fl">Flights</button></div>
+<div id="v-air">
 <div class="head"><div><h1>Travel Status</h1><div class="sub" id="sub">Loading…</div></div><div class="time" id="time"></div></div>
 <div class="tabs" id="tabs"></div>
 <button class="my" id="my"><span class="l">My airport</span><span class="a" id="myc">RDU</span><span class="pill" id="myp" style="background:#444;color:#fff">…</span></button>
 <div id="list"></div>
 <div class="foot" id="foot">Commercial airports only · FAA data, refreshes every 60 s</div>
+</div>
+<div id="v-fl" hidden>
+<div class="lbl" style="margin-top:0">Airline</div>
+<div class="chips" id="chips"></div>
+<select class="in" id="more" hidden></select>
+<div class="lbl">Flight number</div>
+<input class="in" id="fn" inputmode="numeric" maxlength="4" placeholder="e.g. 2407">
+<div class="lbl">From / To (optional, 3-letter codes)</div>
+<div class="two"><input class="in" id="fo" maxlength="3" placeholder="RDU" style="margin:0;text-transform:uppercase"><input class="in" id="fd" maxlength="3" placeholder="EWR" style="margin:0;text-transform:uppercase"></div>
+<div class="two"><button class="chip on" id="d0"></button><button class="chip" id="d1"></button></div>
+<button class="go" id="look">Look up flight</button>
+<div id="res"></div>
+<div class="lbl">My flights</div>
+<div id="saved"></div>
+<div class="note">For United, enter From and To to get a direct link to United's page, which shows the aircraft and where it is coming from. Other links open FlightAware and Flightradar24.</div>
+</div>
 <script>
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
@@ -108,6 +141,40 @@ document.addEventListener('click',e=>{
   if(e.target.id==='unh'){e.preventDefault();hidden=[];sv('hidden',hidden);render()}
 });
 $('my').onclick=()=>{const v=prompt('Your airport (3-letter code)',mine);if(v){mine=v.trim().toUpperCase().replace(/^K/,'').slice(0,3);sv('mine',mine);render()}};
+
+// ---- views
+document.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('.seg button').forEach(x=>x.classList.toggle('on',x===b));
+  $('v-air').hidden=b.dataset.v!=='air';$('v-fl').hidden=b.dataset.v!=='fl'});
+// ---- flights
+const AIR=[['AA','American','AAL','https://www.aa.com/travelInformation/flights/status'],['UA','United','UAL','https://www.united.com/en/us/flightstatus'],['DL','Delta','DAL','https://www.delta.com/flightstatus']];
+const MORE=[['WN','Southwest','SWA'],['B6','JetBlue','JBU'],['AS','Alaska','ASA'],['NK','Spirit','NKS'],['F9','Frontier','FFT'],['G4','Allegiant','AAY'],['HA','Hawaiian','HAL'],['SY','Sun Country','SCX'],['AC','Air Canada','ACA'],['BA','British Airways','BAW'],['LH','Lufthansa','DLH'],['AF','Air France','AFR'],['KL','KLM','KLM'],['EK','Emirates','UAE'],['QR','Qatar','QTR'],['NZ','Air New Zealand','ANZ'],['AM','Aeromexico','AMX'],['AV','Avianca','AVA']];
+const ALL=AIR.concat(MORE),air=c=>ALL.find(a=>a[0]===c);
+let chips=ld('chips',['AA','UA','DL']),sel=ld('sel','UA'),day=0,saved=ld('flights',[]);
+const ymd=o=>{const d=new Date();d.setDate(d.getDate()+o);return d.toISOString?new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,10):''};
+const lab=o=>{const d=new Date();d.setDate(d.getDate()+o);return d.toLocaleDateString([], {month:'short',day:'numeric'})};
+function links(c,n,o,d,dt){const a=air(c),f=c+n;const u=(c==='UA'&&o&&d&&dt)?`https://www.united.com/en/us/flightstatus/details/${n}/${dt}/${o}/${d}/UA`:null;
+  return `<div class="lk">${u?`<a style="background:#2b4fff;color:#fff" target="_blank" rel="noopener" href="${u}">United: aircraft &amp; inbound</a>`:''}<a target="_blank" rel="noopener" href="https://www.flightaware.com/live/flight/${a[2]}${n}">FlightAware</a><a target="_blank" rel="noopener" href="https://www.flightradar24.com/data/flights/${f.toLowerCase()}">Flightradar24</a><a target="_blank" rel="noopener" href="${a[3]||'https://www.google.com/search?q='+encodeURIComponent('flight status '+f)}">${a[1]} site</a></div>`}
+function fl(){
+  $('chips').innerHTML=chips.map(c=>`<button class="chip${c===sel?' on':''}" data-c="${c}">${air(c)[1]}${AIR.some(a=>a[0]===c)?'':` <span data-r="${c}">×</span>`}</button>`).join('')+'<button class="chip" data-add="1">+ Add</button>';
+  $('d0').textContent='Today · '+lab(0);$('d1').textContent='Tomorrow · '+lab(1);
+  $('d0').classList.toggle('on',day===0);$('d1').classList.toggle('on',day===1);
+  const keep=ymd(-1);saved=saved.filter(x=>x.date>=keep);sv('flights',saved);
+  $('saved').innerHTML=saved.map((x,i)=>`<div class="row" style="display:block"><div style="display:flex;justify-content:space-between"><div class="c" style="width:auto">${x.c} ${x.n}</div><div><span class="d">${x.date===ymd(0)?'Today':x.date===ymd(1)?'Tomorrow':x.date}</span> <button class="x" data-del="${i}" aria-label="Remove">×</button></div></div>${links(x.c,x.n,x.o,x.d,x.date)}</div>`).join('')||'<div class="empty">No saved flights</div>';
+}
+document.addEventListener('click',e=>{
+  const c=e.target.closest('[data-c]');
+  if(e.target.dataset.r){chips=chips.filter(x=>x!==e.target.dataset.r);if(sel===e.target.dataset.r)sel='UA';sv('chips',chips);sv('sel',sel);fl();return}
+  if(c){sel=c.dataset.c;sv('sel',sel);fl()}
+  if(e.target.closest('[data-add]')){const m=$('more');m.innerHTML='<option value="">Pick an airline…</option>'+MORE.filter(a=>!chips.includes(a[0])).map(a=>`<option value="${a[0]}">${a[1]} (${a[0]})</option>`).join('');m.hidden=!m.hidden}
+  const d=e.target.closest('[data-del]');if(d){saved.splice(+d.dataset.del,1);sv('flights',saved);fl()}
+});
+$('more').onchange=e=>{if(e.target.value){chips.push(e.target.value);sel=e.target.value;sv('chips',chips);sv('sel',sel);e.target.hidden=true;fl()}};
+$('d0').onclick=()=>{day=0;fl()};$('d1').onclick=()=>{day=1;fl()};
+$('look').onclick=()=>{const n=$('fn').value.replace(/\D/g,''),o=$('fo').value.trim().toUpperCase().slice(0,3),dd=$('fd').value.trim().toUpperCase().slice(0,3);if(!n){$('fn').focus();return}
+  const date=ymd(day);if(!saved.some(x=>x.c===sel&&x.n===n&&x.date===date))saved.unshift({c:sel,n,o,d:dd,date});sv('flights',saved);
+  $('res').innerHTML=`<div class="row" style="display:block"><div class="c" style="width:auto">${sel} ${n}</div><div class="d">${day?'Tomorrow':'Today'} · ${lab(day)}</div>${links(sel,n,o,dd,date)}</div>`;fl()};
+fl();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 refresh();setInterval(refresh,60000);
 </script>
