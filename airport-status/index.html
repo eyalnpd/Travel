@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Airport Status</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Airports">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0b1220">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+:root{--bg:#0b1220;--card:#141d33;--tx:#eef2ff;--mute:#a6b3d6}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px -apple-system,system-ui,sans-serif;
+padding:max(16px,env(safe-area-inset-top)) 16px max(20px,env(safe-area-inset-bottom))}
+.head{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:12px}
+h1{margin:0;font-size:28px}.sub{font-size:14px;color:var(--mute);margin-top:2px}.time{font-size:12px;color:var(--mute)}
+.tabs{display:flex;gap:8px;overflow-x:auto;margin-bottom:12px;padding-bottom:2px}
+.tab{border:0;background:var(--card);color:var(--mute);border-radius:99px;padding:8px 12px;font-size:14px;font-weight:600;white-space:nowrap}
+.tab.on{background:#2b4fff;color:#fff}
+.row{background:var(--card);border-radius:16px;padding:14px;display:flex;align-items:center;gap:12px;margin-bottom:10px}
+.row .c{font-size:22px;font-weight:700;width:52px}
+.row .m{flex:1;min-width:0}.row .n{font-size:14px;font-weight:600}.row .d{font-size:13px;color:var(--mute);margin-top:2px}
+.pill{padding:4px 10px;border-radius:99px;font-size:12px;font-weight:700;white-space:nowrap}
+.x{background:none;border:0;color:var(--mute);font-size:18px;padding:4px 6px}
+.lbl{font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.5px;margin:14px 0 8px}
+.my{display:flex;align-items:center;gap:12px;background:var(--card);border-radius:16px;padding:12px 14px;margin-bottom:12px;width:100%;border:0;color:var(--tx);text-align:left;font:inherit}
+.my .l{font-size:12px;color:var(--mute);text-transform:uppercase;width:52px}.my .a{flex:1;font-size:16px;font-weight:700}
+.foot{font-size:12px;color:var(--mute);text-align:center;margin-top:18px}
+.empty{color:var(--mute);text-align:center;padding:24px 0}
+</style>
+</head>
+<body>
+<div class="head"><div><h1>Not normal</h1><div class="sub" id="sub">Loading…</div></div><div class="time" id="time"></div></div>
+<div class="tabs" id="tabs"></div>
+<button class="my" id="my"><span class="l">My airport</span><span class="a" id="myc">RDU</span><span class="pill" id="myp" style="background:#444;color:#fff">…</span></button>
+<div id="list"></div>
+<div class="foot" id="foot">Commercial airports only · FAA data, refreshes every 60 s</div>
+<script>
+const $=id=>document.getElementById(id);
+const FAA='https://nasstatus.faa.gov/api/airport-status-information';
+const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
+const KIND={stop:{t:'Ground stop',bg:'#c4271f',fg:'#fff'},gdp:{t:'Ground delay',bg:'#b85c00',fg:'#fff'},delay:{t:'Delay',bg:'#f5b301',fg:'#1a1300'},closure:{t:'Closure',bg:'#8f3fd6',fg:'#fff'}};
+const TABS=[['all','All'],['stop','Ground stop'],['gdp','Ground delay'],['delay','Delays'],['closure','Closures']];
+const ld=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
+const sv=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+let hidden=ld('hidden',['TEB']),mine=ld('mine','RDU'),tab='all',items=[],ok=false;
+const txt=(el,t)=>(el.querySelector(t)?.textContent||'').trim();
+// Closures that only affect general aviation / military are not commercial
+const NONCOM=/general aviation|\bGA\b|transient|V-22|F-35|VTOL|military|PPR/i;
+function parse(xml){
+  const out=[];
+  xml.querySelectorAll('Delay_type').forEach(dt=>{
+    const name=txt(dt,'Name').toLowerCase();
+    let kind=name.includes('ground stop')?'stop':name.includes('ground delay')?'gdp':name.includes('closure')?'closure':(name.includes('delay')&&!name.includes('airspace'))?'delay':null;
+    if(!kind)return;
+    dt.querySelectorAll('ARPT').forEach(a=>{
+      const e=a.parentElement,code=a.textContent.trim(),reason=txt(e,'Reason');
+      let d=reason;
+      if(kind==='gdp'&&txt(e,'Avg'))d+=(d?' · ':'')+'avg '+txt(e,'Avg').replace(/ hours?/,' h').replace(/ minutes?/,' min').replace(/ and /,' ');
+      if(kind==='delay'){const ad=e.querySelector('Arrival_Departure');if(ad){const mn=txt(ad,'Min').replace(' minutes',''),mx=txt(ad,'Max');d+=(d?' · ':'')+(ad.getAttribute('Type')||'')+' '+mn+'-'+mx+(txt(ad,'Trend')?', '+txt(ad,'Trend').toLowerCase():'')}}
+      if(kind==='stop'&&txt(e,'End_Time'))d+=(d?' · ':'')+'until '+txt(e,'End_Time');
+      if(kind==='closure'&&NONCOM.test(e.textContent))return;
+      out.push({code,kind,d:d.replace(/^[A-Z ]+\/\s*/,'')});
+    });
+  });
+  return out;
+}
+async function get(){
+  for(const u of [FAA,'https://api.allorigins.win/raw?url='+encodeURIComponent(FAA)]){
+    try{const r=await fetch(u,{cache:'no-store'});if(!r.ok)continue;
+      const x=new DOMParser().parseFromString(await r.text(),'text/xml');
+      if(x.querySelector('Delay_type')||x.querySelector('AIRPORT_STATUS_INFORMATION'))return x}catch(e){}
+  }
+  throw new Error('feed');
+}
+function row(i){const k=KIND[i.kind];
+  return `<div class="row"><div class="c">${i.code}</div><div class="m"><div class="n">${NAMES[i.code]||''}</div><div class="d">${i.d}</div></div><span class="pill" style="background:${k.bg};color:${k.fg}">${k.t}</span><button class="x" data-h="${i.code}" aria-label="Hide ${i.code}">×</button></div>`}
+function render(){
+  const vis=items.filter(i=>!hidden.includes(i.code));
+  const n=k=>vis.filter(i=>i.kind===k).length;
+  $('sub').textContent=ok?`${vis.length} commercial airport${vis.length===1?'':'s'} reporting issues`:'FAA feed unavailable';
+  $('tabs').innerHTML=TABS.map(([k,l])=>`<button class="tab${k===tab?' on':''}" data-t="${k}">${l} ${k==='all'?vis.length:n(k)}</button>`).join('');
+  const mi=vis.find(i=>i.code===mine);const p=$('myp');$('myc').textContent=mine;
+  if(!ok){p.textContent='?';p.style.background='#444'}
+  else if(mi){p.textContent=KIND[mi.kind].t;p.style.background=KIND[mi.kind].bg;p.style.color=KIND[mi.kind].fg}
+  else{p.textContent='Normal';p.style.background='#1f7a3a';p.style.color='#fff'}
+  let h='';
+  if(tab==='all'){
+    const a=vis.filter(i=>i.kind!=='closure'),c=vis.filter(i=>i.kind==='closure');
+    const order={stop:0,gdp:1,delay:2};a.sort((x,y)=>order[x.kind]-order[y.kind]);
+    if(a.length)h+='<div class="lbl">Delays</div>'+a.map(row).join('');
+    if(c.length)h+='<div class="lbl">Closures</div>'+c.map(row).join('');
+    if(!h)h='<div class="empty">All commercial airports normal</div>';
+  }else{h=vis.filter(i=>i.kind===tab).map(row).join('')||'<div class="empty">None right now</div>'}
+  $('list').innerHTML=h;
+  if(hidden.length)$('foot').innerHTML=`Commercial airports only · ${hidden.length} hidden (<a href="#" id="unh" style="color:#7da2ff">show all</a>)`;
+}
+async function refresh(){
+  try{items=parse(await get());ok=true}catch(e){ok=false}
+  $('time').textContent=new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});render();
+}
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-t]');if(t){tab=t.dataset.t;render()}
+  const h=e.target.closest('[data-h]');if(h){hidden.push(h.dataset.h);sv('hidden',hidden);render()}
+  if(e.target.id==='unh'){e.preventDefault();hidden=[];sv('hidden',hidden);render()}
+});
+$('my').onclick=()=>{const v=prompt('Your airport (3-letter code)',mine);if(v){mine=v.trim().toUpperCase().replace(/^K/,'').slice(0,3);sv('mine',mine);render()}};
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+refresh();setInterval(refresh,60000);
+</script>
+</body>
+</html>
