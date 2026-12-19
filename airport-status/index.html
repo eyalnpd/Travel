@@ -79,7 +79,7 @@ body{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh;paddi
 </div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='v1.6 · Dec 19, 2026';
+const VERSION='v1.7 · Dec 19, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -87,7 +87,7 @@ const KIND={stop:{t:'Ground stop',bg:'#c4271f',fg:'#fff'},gdp:{t:'Ground delay',
 const TABS=[['all','All'],['stop','Ground stop'],['gdp','Ground delay'],['delay','Delays'],['closure','Closures']];
 const ld=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
 const sv=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
-let hidden=ld('hidden',['TEB']),mine=ld('mine','RDU'),tab='all',items=[],ok=false;
+let asOf='',hidden=ld('hidden',['TEB']),mine=ld('mine','RDU'),tab='all',items=[],ok=false;
 const txt=(el,t)=>(el.querySelector(t)?.textContent||'').trim();
 // Closures that only affect general aviation / military are not commercial
 const NONCOM=/general aviation|\bGA\b|transient|V-22|F-35|VTOL|military|PPR/i;
@@ -110,7 +110,7 @@ function parse(xml){
   return out;
 }
 async function get(){
-  for(const u of [FAA,'https://api.allorigins.win/raw?url='+encodeURIComponent(FAA)]){
+  for(const u of ['faa.xml?t='+Date.now(),FAA,'https://api.allorigins.win/raw?url='+encodeURIComponent(FAA)]){
     try{const r=await fetch(u,{cache:'no-store'});if(!r.ok)continue;
       const x=new DOMParser().parseFromString(await r.text(),'text/xml');
       if(x.querySelector('Delay_type')||x.querySelector('AIRPORT_STATUS_INFORMATION'))return x}catch(e){}
@@ -134,15 +134,15 @@ function render(){
     const order={stop:0,gdp:1,delay:2};a.sort((x,y)=>order[x.kind]-order[y.kind]);
     if(a.length)h+='<div class="lbl">Delays</div>'+a.map(row).join('');
     if(c.length)h+='<div class="lbl">Closures</div>'+c.map(row).join('');
-    if(!h)h='<div class="empty">All commercial airports normal</div>';
+    if(!h)h=ok?'<div class="empty">All commercial airports normal</div>':'<div class="empty">Couldn\'t load FAA data. Tap Refresh.</div>';
   }else{h=vis.filter(i=>i.kind===tab).map(row).join('')||'<div class="empty">None right now</div>'}
   $('list').innerHTML=h;
   if(hidden.length)$('foot').innerHTML=`Commercial airports only · ${hidden.length} hidden (<a href="#" id="unh" style="color:#7da2ff">show all</a>)`;
 }
 async function refresh(){
   $('rf').classList.add('spin');$('rf').textContent='Updating…';
-  try{items=parse(await get());ok=true}catch(e){ok=false}
-  $('time').textContent=new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});$('rf').classList.remove('spin');$('rf').innerHTML='&#8635; Refresh';render();
+  try{const x=await get();items=parse(x);ok=true;const u=new Date(txt(x,'Update_Time'));asOf=isNaN(u)?'':u.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}catch(e){ok=false}
+  $('time').textContent=ok&&asOf?'FAA '+asOf:new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});$('rf').classList.remove('spin');$('rf').innerHTML='&#8635; Refresh';render();
 }
 document.addEventListener('click',e=>{
   const t=e.target.closest('[data-t]');if(t){tab=t.dataset.t;render()}
