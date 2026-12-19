@@ -47,7 +47,12 @@ select.in{appearance:none}
 [hidden]{display:none!important}
 .ver{font-size:11px;color:#6f7da3;text-align:center;margin-top:14px}
 .rf{background:#22305a;color:#dfe7ff;border:0;border-radius:99px;padding:8px 12px;font-size:14px;font-weight:600}
-.rf.spin{opacity:.6}
+.rf.spin{opacity:.8}
+.ic{display:inline-block}
+.rf.spin .ic{animation:sp .8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+#list{transition:opacity .25s}#list.load{opacity:.45}
+@media (prefers-reduced-motion:reduce){.rf.spin .ic{animation:none}}
 body{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh;padding-bottom:max(28px,env(safe-area-inset-bottom))}
 #v-air,#v-fl{display:flex;flex-direction:column;flex:1}
 .foot,#v-fl .note{margin-top:auto!important;padding-top:18px}
@@ -56,7 +61,7 @@ body{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh;paddi
 <body>
 <div class="seg"><button class="on" data-v="air">Airports</button><button data-v="fl">Flights</button></div>
 <div id="v-air">
-<div class="head"><div><h1>Travel Status</h1><div class="sub" id="sub">Loading…</div></div><div style="display:flex;align-items:center;gap:8px"><div class="time" id="time"></div><button class="rf" id="rf" aria-label="Refresh">&#8635; Refresh</button></div></div>
+<div class="head"><div><h1>Travel Status</h1><div class="sub" id="sub">Loading…</div></div><div style="display:flex;align-items:center;gap:8px"><div class="time" id="time"></div><button class="rf" id="rf" aria-label="Refresh"><span class="ic">&#8635;</span> <span id="rft">Refresh</span></button></div></div>
 <div class="tabs" id="tabs"></div>
 <button class="my" id="my"><span class="l">My airport</span><span class="a" id="myc">RDU</span><span class="pill" id="myp" style="background:#444;color:#fff">…</span></button>
 <div id="list"></div>
@@ -79,7 +84,7 @@ body{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh;paddi
 </div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='v1.7 · Dec 19, 2026';
+const VERSION='v1.10 · Dec 19, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -122,8 +127,7 @@ function row(i){const k=KIND[i.kind];
 function render(){
   const vis=items.filter(i=>!hidden.includes(i.code));
   const n=k=>vis.filter(i=>i.kind===k).length;
-  $('sub').textContent=ok?`${vis.length} commercial airport${vis.length===1?'':'s'} reporting issues`:'FAA feed unavailable';
-  $('tabs').innerHTML=TABS.map(([k,l])=>`<button class="tab${k===tab?' on':''}" data-t="${k}">${l} ${k==='all'?vis.length:n(k)}</button>`).join('');
+  $('tabs').innerHTML=TABS.map(([k,l])=>`<button class="tab${k===tab?' on':''}" data-t="${k}">${l}</button>`).join('');
   const mi=vis.find(i=>i.code===mine);const p=$('myp');$('myc').textContent=mine;
   if(!ok){p.textContent='?';p.style.background='#444'}
   else if(mi){p.textContent=KIND[mi.kind].t;p.style.background=KIND[mi.kind].bg;p.style.color=KIND[mi.kind].fg}
@@ -131,18 +135,18 @@ function render(){
   let h='';
   if(tab==='all'){
     const a=vis.filter(i=>i.kind!=='closure'),c=vis.filter(i=>i.kind==='closure');
-    const order={stop:0,gdp:1,delay:2};a.sort((x,y)=>order[x.kind]-order[y.kind]);
+    const ab=(x,y)=>x.code.localeCompare(y.code);a.sort(ab);c.sort(ab);
     if(a.length)h+='<div class="lbl">Delays</div>'+a.map(row).join('');
     if(c.length)h+='<div class="lbl">Closures</div>'+c.map(row).join('');
     if(!h)h=ok?'<div class="empty">All commercial airports normal</div>':'<div class="empty">Couldn\'t load FAA data. Tap Refresh.</div>';
-  }else{h=vis.filter(i=>i.kind===tab).map(row).join('')||'<div class="empty">None right now</div>'}
+  }else{h=vis.filter(i=>i.kind===tab).sort((x,y)=>x.code.localeCompare(y.code)).map(row).join('')||'<div class="empty">None right now</div>'}
   $('list').innerHTML=h;
   if(hidden.length)$('foot').innerHTML=`Commercial airports only · ${hidden.length} hidden (<a href="#" id="unh" style="color:#7da2ff">show all</a>)`;
 }
 async function refresh(){
-  $('rf').classList.add('spin');$('rf').textContent='Updating…';
+  const t0=Date.now();$('rf').classList.add('spin');$('rft').textContent='Updating…';$('list').classList.add('load');$('sub').textContent='Refreshing FAA data…';
   try{const x=await get();items=parse(x);ok=true;const u=new Date(txt(x,'Update_Time'));asOf=isNaN(u)?'':u.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}catch(e){ok=false}
-  $('time').textContent=ok&&asOf?'FAA '+asOf:new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});$('rf').classList.remove('spin');$('rf').innerHTML='&#8635; Refresh';render();
+  const now=new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});$('sub').textContent=ok?('Updated '+now+(asOf?' · FAA data '+asOf:'')):('Couldn\'t reach FAA · tried '+now);await new Promise(r=>setTimeout(r,Math.max(0,800-(Date.now()-t0))));$('rf').classList.remove('spin');$('rft').textContent='Refresh';$('list').classList.remove('load');render();
 }
 document.addEventListener('click',e=>{
   const t=e.target.closest('[data-t]');if(t){tab=t.dataset.t;render()}
