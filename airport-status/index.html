@@ -70,7 +70,8 @@ body{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh;paddi
 <div class="tabs" id="tabs"></div>
 <button class="my" id="my"><span class="l">My airport</span><span class="a" id="myc">RDU</span><span class="pill" id="myp" style="background:#444;color:#fff">…</span></button>
 <div id="list"></div>
-<div class="foot" id="foot">Commercial airports only · FAA data, refreshes every 60 s<br><a href="https://nasstatus.faa.gov/list" target="_blank" rel="noopener" style="color:#9db4ff">Open FAA status site (list view)</a></div>
+<div class="foot" id="foot">Commercial airports only · FAA data, refreshes every 60 s</div>
+<div class="foot" style="margin-top:6px!important;padding-top:0!important"><a href="https://nasstatus.faa.gov/list" target="_blank" rel="noopener" style="color:#9db4ff">Open FAA status site (list view)</a></div>
 </div>
 <div id="v-fl" hidden>
 <div class="lbl" style="margin-top:0">Airline</div>
@@ -89,7 +90,7 @@ body{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh;paddi
 </div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='v2.1 · Dec 19, 2026';
+const VERSION='v2.2 · Dec 19, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
