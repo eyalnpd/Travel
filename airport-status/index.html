@@ -46,12 +46,17 @@ h1{margin:0;font-size:28px}.sub{font-size:14px;color:var(--mute);margin-top:2px}
 select.in{appearance:none}
 [hidden]{display:none!important}
 .ver{font-size:11px;color:#6f7da3;text-align:center;margin-top:14px}
+.rf{background:#22305a;color:#dfe7ff;border:0;border-radius:99px;padding:8px 12px;font-size:14px;font-weight:600}
+.rf.spin{opacity:.6}
+body{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh;padding-bottom:max(28px,env(safe-area-inset-bottom))}
+#v-air,#v-fl{display:flex;flex-direction:column;flex:1}
+.foot,#v-fl .note{margin-top:auto!important;padding-top:18px}
 </style>
 </head>
 <body>
 <div class="seg"><button class="on" data-v="air">Airports</button><button data-v="fl">Flights</button></div>
 <div id="v-air">
-<div class="head"><div><h1>Travel Status</h1><div class="sub" id="sub">Loading…</div></div><div class="time" id="time"></div></div>
+<div class="head"><div><h1>Travel Status</h1><div class="sub" id="sub">Loading…</div></div><div style="display:flex;align-items:center;gap:8px"><div class="time" id="time"></div><button class="rf" id="rf" aria-label="Refresh">&#8635; Refresh</button></div></div>
 <div class="tabs" id="tabs"></div>
 <button class="my" id="my"><span class="l">My airport</span><span class="a" id="myc">RDU</span><span class="pill" id="myp" style="background:#444;color:#fff">…</span></button>
 <div id="list"></div>
@@ -74,7 +79,7 @@ select.in{appearance:none}
 </div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='v1.4 · Dec 19, 2026';
+const VERSION='v1.6 · Dec 19, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -135,8 +140,9 @@ function render(){
   if(hidden.length)$('foot').innerHTML=`Commercial airports only · ${hidden.length} hidden (<a href="#" id="unh" style="color:#7da2ff">show all</a>)`;
 }
 async function refresh(){
+  $('rf').classList.add('spin');$('rf').textContent='Updating…';
   try{items=parse(await get());ok=true}catch(e){ok=false}
-  $('time').textContent=new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});render();
+  $('time').textContent=new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});$('rf').classList.remove('spin');$('rf').innerHTML='&#8635; Refresh';render();
 }
 document.addEventListener('click',e=>{
   const t=e.target.closest('[data-t]');if(t){tab=t.dataset.t;render()}
@@ -182,6 +188,7 @@ chips=DEF.concat(chips.filter(c=>!DEF.includes(c)));sv('chips',chips);
 fl();
 $('ver').textContent='Travel Status '+VERSION;
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+$('rf').onclick=refresh;
 refresh();setInterval(refresh,60000);
 </script>
 </body>
