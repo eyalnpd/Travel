@@ -87,11 +87,13 @@ body{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh;paddi
 <div id="res"></div>
 <div class="lbl" style="display:flex;justify-content:space-between;align-items:center">My flights <button class="rf" id="frf">&#8635; Refresh</button></div>
 <div id="saved"></div>
-<div class="note">Live status comes from AeroDataBox for flights you track. For United, From and To also give a direct link to United's page.</div>
+<div class="lbl">Live data key</div>
+<div class="two"><input class="in" id="kin" type="password" autocomplete="off" placeholder="Paste AeroDataBox key" style="margin:0"><button class="chip" id="ksave">Save</button></div>
+<div class="note" id="kst"></div>
 </div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='v2.12 · Dec 20, 2026';
+const VERSION='v3.0 · Dec 20, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -235,9 +237,11 @@ function fl(){
   $('saved').innerHTML=saved.map((x,i)=>`<div class="row" style="display:block"><div style="display:flex;justify-content:space-between"><div class="c" style="width:auto">${x.c} ${x.n}</div><div><span class="d">${x.date===ymd(0)?'Today':x.date===ymd(1)?'Tomorrow':x.date}</span> <button class="x" data-del="${i}" aria-label="Remove">×</button></div></div>${detail(x.c,x.n,x.date,x.o,x.d)}${links(x.c,x.n,x.o,x.d,x.date)}</div>`).join('')||'<div class="empty">No saved flights</div>';
 }
 document.addEventListener('click',e=>{
-  const tr=e.target.closest('[data-tr]');if(tr&&rsel){const [c,n]=tr.dataset.tr.split('|');const date=rsel.date;
-    if(!saved.some(x=>x.c===c&&x.n===n&&x.date===date)){saved.unshift({c,n,o:rsel.o,d:rsel.d,date});sv('flights',saved);fl()}
-    window.open(`https://github.com/${REPO}/issues/new?title=${encodeURIComponent('track '+c+' '+n+' '+date+' '+rsel.o+' '+rsel.d)}`,'_blank');return}
+  const tr=e.target.closest('[data-tr]');if(tr&&rsel){const [c,n]=tr.dataset.tr.split('|');const q={c,n,o:rsel.o,d:rsel.d,date:rsel.date};
+    if(!saved.some(x=>x.c===c&&x.n===n&&x.date===q.date)){saved.unshift(q);sv('flights',saved)}
+    rsel=null;lastq=q;fl();showRes();fetchFlight(q,true).then(()=>{fl();showRes();keyUi()});return}
+  if(e.target.closest('[data-rt]')&&rsel){const r=rsel;e.target.closest('[data-rt]').textContent='Searching\u2026';fetchRoute(r.o,r.d,r.date).then(()=>{showRes();keyUi()});return}
+  const chb=e.target.closest('[data-ch]');if(chb){const [k,i]=chb.dataset.ch.split('|');chb.textContent='Checking\u2026';fetchChain(k,+i).then(()=>{fl();showRes();keyUi()});return}
   const c=e.target.closest('[data-c]');
   if(e.target.dataset.r){chips=chips.filter(x=>x!==e.target.dataset.r);if(sel===e.target.dataset.r)sel='UA';sv('chips',chips);sv('sel',sel);fl();return}
   if(c){sel=c.dataset.c;sv('sel',sel);fl()}
@@ -248,23 +252,70 @@ $('more').onchange=e=>{if(e.target.value){chips.push(e.target.value);sel=e.targe
 $('d0').onclick=()=>{day=0;fl()};$('d1').onclick=()=>{day=1;fl()};
 $('look').onclick=()=>{let n=$('fn').value.replace(/\D/g,''),o=$('fo').value.trim().toUpperCase().slice(0,3),dd=$('fd').value.trim().toUpperCase().slice(0,3);if(!o)o='RDU';if(!dd)dd='EWR';if(!n){rsel={o,d:dd,date:ymd(day)};showRoute();$('res').scrollIntoView({block:'nearest',behavior:'smooth'});return}
   if(false){const f=$('fn');f.style.borderColor='#ff6b6b';f.placeholder='Type the flight number here';f.scrollIntoView({block:'center'});f.focus();setTimeout(()=>{f.style.borderColor='';f.placeholder='e.g. 2407'},2500);return}
-  rsel=null;const date=ymd(day);if(!saved.some(x=>x.c===sel&&x.n===n&&x.date===date))saved.unshift({c:sel,n,o,d:dd,date});sv('flights',saved);
-  $('res').innerHTML=`<div class="row" style="display:block"><div class="c" style="width:auto">${sel} ${n}</div><div class="d">${day?'Tomorrow':'Today'} · ${lab(day)}</div>${detail(sel,n,date,o,dd)}${links(sel,n,o,dd,date)}</div>`;fl();$('res').scrollIntoView({block:'nearest',behavior:'smooth'})};
+  rsel=null;const date=ymd(day);const q={c:sel,n,o,d:dd,date};if(!saved.some(x=>x.c===sel&&x.n===n&&x.date===date))saved.unshift(q);sv('flights',saved);
+  lastq=q;fl();showRes();$('res').scrollIntoView({block:'nearest',behavior:'smooth'});fetchFlight(q,true).then(()=>{fl();showRes();keyUi()})};
 
-// ---- flight data (flights.json written by the GitHub job)
-const REPO='eyalnpd/Travel';let fdata=null;
-let rdata=null,rsel=null;
-async function loadFlights(){try{const r=await fetch('flights.json?t='+Date.now(),{cache:'no-store'});if(r.ok)fdata=await r.json()}catch(e){}
-  try{const r=await fetch('routes.json?t='+Date.now(),{cache:'no-store'});if(r.ok)rdata=await r.json()}catch(e){}
-  fl();if(rsel)showRoute()}
+// ---- live flight data: the app calls AeroDataBox itself with a key kept on this phone
+const ADB='https://prod.api.market/api/v1/aedbx/aerodatabox',CAP=380;
+let fdata={flights:ld('fcache',{})},rdata={routes:ld('rcache',{})},rsel=null,lastq=null,busy=false;
+const akey=()=>{try{return localStorage.getItem('adbkey')||''}catch(e){return ''}};
+function units(add){const m=new Date().toISOString().slice(0,7);let u=ld('units',{m,n:0});if(u.m!==m)u={m,n:0};if(add){u.n+=add;sv('units',u)}return u.n}
+async function adb(path,q){if(!akey())throw new Error('nokey');if(units()+2>CAP)throw new Error('cap');
+  const r=await fetch(ADB+path+(q?'?'+new URLSearchParams(q):''),{headers:{'x-api-market-key':akey()}});units(2);
+  if(r.status===204||r.status===404)return [];if(!r.ok)throw new Error('http'+r.status);const t=await r.text();return t.trim()?JSON.parse(t):[]}
+const emsg=e=>{const m=String(e&&e.message||e);return m==='nokey'?'Add your AeroDataBox key at the bottom of this page.':m==='cap'?'Monthly lookup limit reached.':/http40[13]/.test(m)?'AeroDataBox did not accept the key. Check it and save it again.':m==='http429'?'AeroDataBox limit reached for now.':/^http/.test(m)?'AeroDataBox error '+m.slice(4)+'.':'Could not reach AeroDataBox from this device.'};
+const iso=t=>{let u=t&&t.utc;if(!u)return null;u=u.trim().replace(' ','T');if(/T\d\d:\d\dZ$/.test(u))u=u.slice(0,-1)+':00Z';return u};
+function slimA(f){const dep=f.departure||{},arr=f.arrival||{},st=(f.status||'').replace(/ /g,'');
+  const out_s=iso(dep.scheduledTime),in_s=iso(arr.scheduledTime),out_r=iso(dep.runwayTime)||iso(dep.revisedTime),in_r=iso(arr.runwayTime)||iso(arr.revisedTime);
+  const gone=['Departed','EnRoute','Approaching','Arrived','Diverted'].includes(st),rv=iso(dep.revisedTime);
+  const delay=out_s&&rv?Math.round((Date.parse(rv)-Date.parse(out_s))/1000):null,ac=f.aircraft||{};
+  return {ident:(f.number||'').replace(/ /g,''),status:f.status,cancelled:/^Cancel/.test(st),diverted:st==='Diverted',
+    from:(dep.airport||{}).iata,to:(arr.airport||{}).iata,out_s,out_e:gone?null:rv,out_a:gone?(out_r||out_s):null,
+    in_s,in_e:st==='Arrived'?null:iso(arr.revisedTime),in_a:st==='Arrived'?(in_r||in_s):null,
+    gate_o:dep.gate,gate_d:arr.gate,term_o:dep.terminal,term_d:arr.terminal,dep_delay:delay,reg:ac.reg,type:ac.model}}
+const stamp=()=>new Date().toISOString();
+const done=e=>e&&e.legs&&e.legs.length&&e.legs.every(l=>l.cancelled||(l.in_a&&Date.now()-Date.parse(l.in_a)>3*36e5));
+async function fetchFlight(x,force){const k=x.c+x.n+'_'+x.date,prev=fdata.flights[k];
+  if(done(prev))return;
+  if(!force&&prev&&prev.checked&&!prev.error){const age=Date.now()-Date.parse(prev.checked);if(age<(x.date===ymd(0)?20:180)*6e4)return}
+  try{const data=await adb(`/flights/number/${x.c}${x.n}/${x.date}`,{dateLocalRole:'Both'});
+    let all=(Array.isArray(data)?data:[]).filter(f=>!f.isCargo).map(slimA).filter(l=>l.out_s);
+    let legs=all.filter(l=>(!x.o||l.from===x.o)&&(!x.d||l.to===x.d));if(!legs.length)legs=all;
+    legs.sort((p,q)=>p.out_s<q.out_s?-1:1);legs=legs.slice(0,3);
+    legs.forEach(l=>{const o=((prev&&prev.legs)||[]).find(p=>p.from===l.from&&p.to===l.to);if(o){l.chain=o.chain;if(!l.reg)l.reg=o.reg}});
+    fdata.flights[k]={legs,checked:stamp()}}
+  catch(e){fdata.flights[k]=prev&&prev.legs?Object.assign({},prev,{warn:emsg(e)}):{error:emsg(e),checked:stamp()}}
+  sv('fcache',fdata.flights)}
+async function fetchChain(k,i){const e=fdata.flights[k],l=e&&e.legs&&e.legs[i];if(!l||!l.reg)return;
+  try{const data=await adb(`/flights/reg/${l.reg.replace(/ /g,'')}/${k.split('_')[1]}`,{dateLocalRole:'Both'});
+    l.chain=(Array.isArray(data)?data:[]).map(slimA).filter(p=>p.out_s&&p.out_s<l.out_s).sort((p,q)=>p.out_s<q.out_s?1:-1).slice(0,3);l.chainAt=stamp();
+    if(!l.chain.length)l.chainNone=true}catch(er){l.chainErr=emsg(er)}
+  sv('fcache',fdata.flights)}
+async function fetchRoute(o,d,date){const k=o+'-'+d+'_'+date;
+  try{let rows=[];for(const [a,b] of [['00:00','11:59'],['12:00','23:59']]){
+      const data=await adb(`/flights/airports/iata/${o}/${date}T${a}/${date}T${b}`,{direction:'Departure',withLeg:'true',withCancelled:'true',withCodeshared:'false',withCargo:'false',withPrivate:'false'});
+      rows=rows.concat((data&&data.departures)||[])}
+    const seen={},fl2=[];rows.forEach(x=>{let dep=x.departure,arr=x.arrival;const mv=x.movement;
+      if(!dep&&mv){dep=Object.assign({},mv);delete dep.airport;arr={airport:mv.airport}}
+      const y=slimA(Object.assign({},x,{departure:Object.assign({airport:{iata:o}},dep||{}),arrival:arr||{}}));y.from=y.from||o;
+      if(y.to!==d||!y.ident||seen[y.ident])return;seen[y.ident]=1;fl2.push(y)});
+    fl2.sort((p,q)=>(p.out_s||'')<(q.out_s||'')?-1:1);rdata.routes[k]={flights:fl2,checked:stamp()}}
+  catch(e){rdata.routes[k]={error:emsg(e),checked:stamp()}}
+  const keep=ymd(-1);Object.keys(rdata.routes).forEach(x=>{if(x.split('_')[1]<keep)delete rdata.routes[x]});sv('rcache',rdata.routes)}
+function keyUi(){const st=$('kst');if(!st)return;st.textContent=akey()?('Key saved on this phone only · '+units()+' of '+CAP+' lookup units used this month'):'No key yet. Paste your AeroDataBox key and tap Save to see live status here.'}
+function showRes(){if(rsel){showRoute();return}if(!lastq)return;const q=lastq;
+  $('res').innerHTML=`<div class="row" style="display:block"><div class="c" style="width:auto">${q.c} ${q.n}</div><div class="d">${q.date===ymd(0)?'Today':q.date===ymd(1)?'Tomorrow':q.date}</div>${detail(q.c,q.n,q.date,q.o,q.d)}${links(q.c,q.n,q.o,q.d,q.date)}</div>`}
+async function loadFlights(force){if(busy)return;busy=true;const b=$('frf');if(b)b.textContent='\u21bb Updating\u2026';
+  try{const keep=ymd(-1);Object.keys(fdata.flights).forEach(k=>{if(k.split('_')[1]<keep)delete fdata.flights[k]});
+    if(akey())for(const x of saved){if(x.date===ymd(0)||x.date===ymd(1))await fetchFlight(x,force===true)}}catch(e){}
+  busy=false;if(b)b.textContent='\u21bb Refresh';fl();showRes();keyUi()}
 function showRoute(){const {o,d,date}=rsel;const e=rdata&&rdata.routes&&rdata.routes[o+'-'+d+'_'+date];
   const fa=`https://www.flightaware.com/live/findflight?origin=K${o}&destination=K${d}`;
-  const rq=`https://github.com/${REPO}/issues/new?title=${encodeURIComponent('route '+o+' '+d+' '+date)}`;
   let h=`<div class="row" style="display:block"><div class="c" style="width:auto">${o} → ${d}</div><div class="d">${date===ymd(0)?'Today':date===ymd(1)?'Tomorrow':date} · all flights on this route</div>`;
-  if(!e)h+=`<a class="tk" style="background:#2b4fff;color:#fff" target="_blank" rel="noopener" href="${rq}">Find flight numbers</a><div class="note">Tap, then Submit new issue on GitHub. Come back in about 3 minutes and tap Refresh. The flight list shows here.</div>`
+  if(!e)h+=akey()?`<button class="tk" style="background:#2b4fff;color:#fff;border:0" data-rt="1">Find flight numbers</button><div class="note">Lists every flight on this route for the day. Uses 4 lookup units.</div>`:`<div class="note">${emsg('nokey')}</div>`
   else if(e.error)h+=`<div class="note">${e.error}</div>`;
   else if(!e.flights.length)h+=`<div class="note">No flights found. Checked ${tm(e.checked)}.</div>`;
-  else h+=e.flights.map(f=>{const m=(f.ident||'').match(/^([A-Z0-9]{2})(\d{1,4})$/);const [t,bg,fg]=stat(f);
+  else h+=`<div class="note">Tap a flight to track it.</div>`+e.flights.map(f=>{const m=(f.ident||'').match(/^([A-Z0-9]{2})(\d{1,4})$/);const [t,bg,fg]=stat(f);
     return `<div class="leg"><div style="display:flex;justify-content:space-between;align-items:center"><div class="rt">${f.ident}</div><span class="pill" style="background:${bg};color:${fg}">${t}</span></div><div class="inb">${tm(f.out_a||f.out_e||f.out_s)} → ${tm(f.in_a||f.in_e||f.in_s)}${f.gate_o?' · Gate '+f.gate_o:''}${f.type?' · '+f.type:''}</div>${m?`<button class="tk" data-tr="${m[1]}|${m[2]}">Track this flight</button>`:''}</div>`}).join('')+`<div class="note">Checked ${tm(e.checked)}</div>`;
   h+=`<div class="lk"><a target="_blank" rel="noopener" href="${fa}">All ${o} to ${d} flights (FlightAware)</a><a target="_blank" rel="noopener" href="https://www.flightaware.com/live/airport/K${o}/departures">${o} departures</a><a target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent('flights '+o+' to '+d+' today')}">Google flights</a></div></div>`;
   $('res').innerHTML=h}
@@ -275,20 +326,21 @@ function stat(l){if(l.cancelled)return['Cancelled','#c4271f','#fff'];if(l.divert
 const pill=l=>{const [t,bg,fg]=stat(l);return `<span class="pill" style="background:${bg};color:${fg}">${t}</span>`};
 function detail(c,n,date,o,d){
   const e=fdata&&fdata.flights&&fdata.flights[c+n+'_'+date];
-  const tr=`https://github.com/${REPO}/issues/new?title=${encodeURIComponent('track '+c+' '+n+' '+date+(o&&d?' '+o+' '+d:''))}`;
-  if(!e)return `<a class="tk" target="_blank" rel="noopener" href="${tr}">Track live status</a><div class="note">Tap, then Submit new issue. Status appears here in a few minutes, then tap Refresh.</div>`;
+  const k=c+n+'_'+date;
+  if(!e)return `<div class="note">${akey()?'Getting live status\u2026 tap Refresh if it does not appear.':emsg('nokey')}</div>`;
   if(e.error)return `<div class="note">${e.error}</div>`;
   if(!e.legs.length)return `<div class="note">No flight found for this date. Checked ${tm(e.checked)}.</div>`;
-  return e.legs.map(l=>{
+  return e.legs.map((l,i)=>{
     const dep=l.out_a?['Departed',l.out_a]:l.out_e?['Departs (est.)',l.out_e]:['Departs',l.out_s];
     const arr=l.in_a?['Arrived',l.in_a]:l.in_e?['Arrives (est.)',l.in_e]:['Arrives',l.in_s];
     const ch=(l.chain||[]).map(x=>`${x.ident} ${x.from}→${x.to} · ${stat(x)[0]}${x.in_a?' '+tm(x.in_a):x.out_a?'':' · dep '+tm(x.out_e||x.out_s)}`).join('<br>');
     return `<div class="leg"><div style="display:flex;justify-content:space-between;align-items:center"><div class="rt">${l.from||'?'} → ${l.to||'?'}</div>${pill(l)}</div>
 <div class="tm"><div><div class="k">${dep[0]}</div><div class="v">${tm(dep[1])}</div><div class="note" style="margin:0">${l.term_o?'Terminal '+l.term_o+' · ':''}${l.gate_o?'Gate '+l.gate_o:''}</div></div>
 <div><div class="k">${arr[0]}</div><div class="v">${tm(arr[1])}</div><div class="note" style="margin:0">${l.term_d?'Terminal '+l.term_d+' · ':''}${l.gate_d?'Gate '+l.gate_d:''}</div></div></div>
-<div class="inb">Aircraft: ${l.reg||'--'}${l.type?' · '+l.type:''}${ch?'<br><b>Earlier flights of this plane</b><br>'+ch:''}</div></div>`}).join('')+`<div class="note">Checked ${tm(e.checked)}</div>`}
+<div class="inb">Aircraft: ${l.reg||'--'}${l.type?' · '+l.type:''}${ch?'<br><b>Earlier flights of this plane</b><br>'+ch:''}${l.chainNone&&!ch?'<br>No earlier flights found for this plane today.':''}${l.chainErr?'<br>'+l.chainErr:''}</div>${l.reg&&!l.out_a?`<button class="tk" style="border:0" data-ch="${k}|${i}">${ch?'Update where the plane is':'Where is this plane coming from?'}</button>`:''}</div>`}).join('')+`<div class="note">${e.warn?e.warn+' Showing the last result. ':''}Checked ${tm(e.checked)}</div>`}
 chips=DEF.concat(chips.filter(c=>!DEF.includes(c)));sv('chips',chips);
-fl();loadFlights();$('frf').onclick=loadFlights;
+fl();loadFlights();$('frf').onclick=()=>loadFlights(true);keyUi();
+$('ksave').onclick=()=>{const v=$('kin').value.trim();if(!v)return;try{localStorage.setItem('adbkey',v)}catch(e){}$('kin').value='';keyUi();loadFlights(true)};
 $('ver').textContent='Travel Status '+VERSION;
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 $('rf').onclick=refresh;
