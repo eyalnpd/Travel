@@ -33,7 +33,7 @@ h1{margin:0;font-size:28px}.sub{font-size:14px;color:var(--mute);margin-top:2px}
 
 .seg{display:flex;background:var(--card);border-radius:12px;padding:3px;margin-bottom:14px}
 .seg button{flex:1;border:0;background:none;color:var(--mute);padding:9px;border-radius:10px;font-size:15px;font-weight:600}
-.seg button.on{background:#2b4fff;color:#fff}
+.seg button.on{background:#26335a;box-shadow:inset 0 0 0 1px #2b4fff;color:#fff}.seg button{font-weight:700}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#4a5a85;margin-right:6px}.st{background:none;border:0;font-size:24px;line-height:1;padding:0 2px;color:#4a5a85}.st.on{color:#fbbf24}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 14px}
 .chip{border:0;background:var(--card);color:var(--mute);border-radius:99px;padding:9px 14px;font-size:15px;font-weight:600}
 .chip.on{background:#2b4fff;color:#fff}
@@ -64,8 +64,8 @@ body{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh;paddi
 </style>
 </head>
 <body>
-<div class="seg"><button class="on" data-v="air">Airports</button><button data-v="fl">Flights</button></div>
-<div id="v-air">
+<div class="seg"><button data-v="air" id="segair"><i class="dot" id="segdot"></i><span id="segt">FAA</span></button><button class="on" data-v="fl">Flights</button></div>
+<div id="v-air" hidden>
 <div class="head"><div><h1>Travel Status</h1><div class="sub" id="sub">Loading…</div></div><div style="display:flex;align-items:center;gap:8px"><div class="time" id="time"></div><button class="rf" id="rf" aria-label="Refresh"><span class="ic">&#8635;</span> <span id="rft">Refresh</span></button></div></div>
 <div class="tabs" id="tabs"></div>
 <button class="my" id="my"><span class="l">My airport</span><span class="a" id="myc">RDU</span><span class="pill" id="myp" style="background:#444;color:#fff">…</span></button>
@@ -73,7 +73,7 @@ body{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh;paddi
 <div class="foot" id="foot">Commercial airports only · FAA data, refreshes every 60 s</div>
 <div class="foot" style="margin-top:6px!important;padding-top:0!important"><a href="https://nasstatus.faa.gov/list" target="_blank" rel="noopener" style="color:#9db4ff">Open FAA status site (list view)</a></div>
 </div>
-<div id="v-fl" hidden>
+<div id="v-fl">
 <div class="lbl" style="margin-top:0">Airline</div>
 <div class="chips" id="chips"></div>
 <select class="in" id="more" hidden></select>
@@ -90,15 +90,15 @@ body{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh;paddi
 </div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='v2.3 · Dec 19, 2026';
+const VERSION='v2.4 · Dec 20, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
-const KIND={stop:{t:'Ground stop',bg:'#c4271f',fg:'#fff'},gdp:{t:'Ground delay',bg:'#b85c00',fg:'#fff'},delay:{t:'Delay',bg:'#f5b301',fg:'#1a1300'},closure:{t:'Closure',bg:'#8f3fd6',fg:'#fff'},deice:{t:'Deicing',bg:'#2b6cb0',fg:'#fff'}};
+const KIND={stop:{t:'Ground stop',bg:'#c4271f',fg:'#fff'},gdp:{t:'Ground delay',bg:'#b85c00',fg:'#fff'},delay:{t:'Delay',bg:'#f5b301',fg:'#1a1300'},closure:{t:'Closure',bg:'#8f3fd6',fg:'#fff'},ok:{t:'Normal',bg:'#1f7a3a',fg:'#fff'},deice:{t:'Deicing',bg:'#2b6cb0',fg:'#fff'}};
 const TABS=[['all','All'],['stop','Ground stop'],['gdp','Ground delay'],['delay','Delays'],['deice','Deicing'],['closure','Closures']];
 const ld=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
 const sv=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
-let asOf='',hidden=ld('hidden',['TEB']),mine=ld('mine','RDU'),tab='all',items=[],ok=false;
+let marks=ld('marks',[]);let asOf='',hidden=ld('hidden',['TEB']),mine=ld('mine','RDU'),tab='all',items=[],ok=false;
 const txt=(el,t)=>(el.querySelector(t)?.textContent||'').trim();
 // Closures that only affect general aviation / military are not commercial
 const NONCOM=/general aviation|\bGA\b|transient|V-22|F-35|VTOL|military|PPR/i;
@@ -150,8 +150,19 @@ async function getXml(){
   }
   throw new Error('feed');
 }
+const LV={stop:4,closure:4,gdp:3,delay:2,ok:1},LC=['#4a5a85','#4ade80','#fbbf24','#fb923c','#ff6b6b'];
+function tl(i){const d=i.d||'';if(i.kind==='stop')return 'stop';if(i.kind==='closure')return 'closed';
+  if(i.kind==='gdp'){const m=d.match(/avg ([^·]+)/);return m?m[1].trim().replace(/ h /,'h ').replace(/ min$/,'m').replace(/ /g,''):''}
+  if(i.kind==='delay'){const m=d.match(/\+(\d+) min/);return m?'+'+m[1]+'m':''}return ''}
+function segTitle(){
+  let lv=1,txt='FAA';
+  if(!ok){lv=0}
+  else if(marks.length){let w=null;marks.forEach(c=>{items.filter(i=>i.code===c&&LV[i.kind]).forEach(i=>{if(!w||LV[i.kind]>LV[w.kind])w=i})});
+    if(w){lv=LV[w.kind];txt='FAA · '+w.code+(tl(w)?' '+tl(w):'')}else{txt='FAA · '+marks[0]+' OK'}}
+  else{items.forEach(i=>{if(LV[i.kind]>lv)lv=Math.max(lv,Math.min(LV[i.kind],2))})}
+  $('segt').textContent=txt;$('segair').style.color=LC[lv];$('segdot').style.background=LC[lv]}
 function row(i){const k=KIND[i.kind];
-  return `<div class="row"><div class="c">${i.code}</div><div class="m"><div class="n">${NAMES[i.code]||''}</div><div class="d">${i.d}</div></div><span class="pill" style="background:${k.bg};color:${k.fg}">${k.t}</span><button class="x" data-h="${i.code}" aria-label="Hide ${i.code}">×</button></div>`}
+  return `<div class="row"><div class="c">${i.code}</div><div class="m"><div class="n">${NAMES[i.code]||''}</div><div class="d">${i.d}</div></div><span class="pill" style="background:${k.bg};color:${k.fg}">${k.t}</span><button class="st${marks.includes(i.code)?' on':''}" data-m="${i.code}" aria-label="Mark ${i.code}">${marks.includes(i.code)?'\u2605':'\u2606'}</button><button class="x" data-h="${i.code}" aria-label="Hide ${i.code}">×</button></div>`}
 function render(){
   const vis=items.filter(i=>!hidden.includes(i.code));
   const n=k=>vis.filter(i=>i.kind===k).length;
@@ -164,12 +175,15 @@ function render(){
   if(tab==='all'){
     const a=vis.filter(i=>i.kind!=='closure'&&i.kind!=='deice'),c=vis.filter(i=>i.kind==='closure'),dz=vis.filter(i=>i.kind==='deice');
     const ab=(x,y)=>x.code.localeCompare(y.code);a.sort(ab);c.sort(ab);dz.sort(ab);
+    const mn=marks.filter(c=>!vis.some(i=>i.code===c)).map(c=>({code:c,kind:'ok',d:'Normal operations'}));
+    if(mn.length)h+='<div class="lbl">Marked</div>'+mn.map(row).join('');
     if(a.length)h+='<div class="lbl">Delays</div>'+a.map(row).join('');
     if(dz.length)h+='<div class="lbl">Deicing</div>'+dz.map(row).join('');
     if(c.length)h+='<div class="lbl">Closures</div>'+c.map(row).join('');
     if(!h)h=ok?'<div class="empty">All commercial airports normal</div>':'<div class="empty">Couldn\'t load FAA data. Tap Refresh.</div>';
   }else{h=vis.filter(i=>i.kind===tab).sort((x,y)=>x.code.localeCompare(y.code)).map(row).join('')||'<div class="empty">None right now</div>'}
   $('list').innerHTML=h;
+  segTitle();
   if(hidden.length)$('foot').innerHTML=`Commercial airports only · ${hidden.length} hidden (<a href="#" id="unh" style="color:#7da2ff">show all</a>)`;
 }
 async function refresh(){
@@ -179,6 +193,7 @@ async function refresh(){
 }
 document.addEventListener('click',e=>{
   const t=e.target.closest('[data-t]');if(t){tab=t.dataset.t;render()}
+  const m=e.target.closest('[data-m]');if(m){const c=m.dataset.m;marks=marks.includes(c)?marks.filter(x=>x!==c):marks.concat(c);sv('marks',marks);render();return}
   const h=e.target.closest('[data-h]');if(h){hidden.push(h.dataset.h);sv('hidden',hidden);render()}
   if(e.target.id==='unh'){e.preventDefault();hidden=[];sv('hidden',hidden);render()}
 });
