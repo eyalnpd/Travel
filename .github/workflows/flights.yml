@@ -1,0 +1,42 @@
+name: Update flights
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+  issues:
+    types: [opened]
+permissions:
+  contents: write
+  issues: write
+concurrency:
+  group: flights
+  cancel-in-progress: false
+jobs:
+  run:
+    if: github.event_name != 'issues' || github.event.issue.user.login == github.repository_owner
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Add or remove a tracked flight
+        if: github.event_name == 'issues'
+        env:
+          TITLE: ${{ github.event.issue.title }}
+        run: python3 tools/flights.py edit "$TITLE"
+      - name: Refresh flight data
+        env:
+          FLIGHTAWARE_API_KEY: ${{ secrets.FLIGHTAWARE_API_KEY }}
+        run: python3 tools/flights.py
+      - name: Commit if changed
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add airport-status/flights.json airport-status/tracked.json airport-status/routes.json airport-status/routes_req.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Update flights"
+            for i in 1 2 3; do git pull --rebase && git push && break; sleep 5; done
+          fi
+      - name: Close the issue
+        if: github.event_name == 'issues'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh issue close ${{ github.event.issue.number }} --repo ${{ github.repository }} --comment "Tracking updated."

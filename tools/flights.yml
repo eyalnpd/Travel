@@ -30,7 +30,7 @@ jobs:
         run: |
           git config user.name "github-actions"
           git config user.email "actions@github.com"
-          git add airport-status/flights.json airport-status/tracked.json
+          git add airport-status/flights.json airport-status/tracked.json airport-status/routes.json airport-status/routes_req.json
           if ! git diff --cached --quiet; then
             git commit -m "Update flights"
             for i in 1 2 3; do git pull --rebase && git push && break; sleep 5; done
