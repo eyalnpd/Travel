@@ -69,6 +69,7 @@ body{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh;paddi
 <div class="head"><div><h1>Travel Status</h1><div class="sub" id="sub">Loading…</div></div><div style="display:flex;align-items:center;gap:8px"><div class="time" id="time"></div><button class="rf" id="rf" aria-label="Refresh"><span class="ic">&#8635;</span> <span id="rft">Refresh</span></button></div></div>
 <div class="tabs" id="tabs"></div>
 <button class="my" id="my"><span class="l">My airport</span><span class="a" id="myc">RDU</span><span class="pill" id="myp" style="background:#444;color:#fff">…</span></button>
+<div id="trip"></div>
 <div id="list"></div>
 <div class="foot" id="foot">Commercial airports only · FAA data, refreshes every 60 s</div>
 <div class="foot" style="margin-top:6px!important;padding-top:0!important"><a href="https://nasstatus.faa.gov/list" target="_blank" rel="noopener" style="color:#9db4ff">Open FAA status site (list view)</a></div>
@@ -90,7 +91,7 @@ body{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh;paddi
 </div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='v2.4 · Dec 20, 2026';
+const VERSION='v2.5 · Dec 20, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -157,10 +158,22 @@ function tl(i){const d=i.d||'';if(i.kind==='stop')return 'stop';if(i.kind==='clo
 function segTitle(){
   let lv=1,txt='FAA';
   if(!ok){lv=0}
-  else if(marks.length){let w=null;marks.forEach(c=>{items.filter(i=>i.code===c&&LV[i.kind]).forEach(i=>{if(!w||LV[i.kind]>LV[w.kind])w=i})});
-    if(w){lv=LV[w.kind];txt='FAA · '+w.code+(tl(w)?' '+tl(w):'')}else{txt='FAA · '+marks[0]+' OK'}}
+  else if(marks.length||tripAp().length){let w=null;marks.concat(tripAp().map(a=>a.code)).forEach(c=>{items.filter(i=>i.code===c&&LV[i.kind]).forEach(i=>{if(!w||LV[i.kind]>LV[w.kind])w=i})});
+    if(w){lv=LV[w.kind];txt='FAA · '+w.code+(tl(w)?' '+tl(w):'')}else{txt='FAA · '+(marks[0]||tripAp()[0].code)+' OK'}}
   else{items.forEach(i=>{if(LV[i.kind]>lv)lv=Math.max(lv,Math.min(LV[i.kind],2))})}
   $('segt').textContent=txt;$('segair').style.color=LC[lv];$('segdot').style.background=LC[lv]}
+function tripAp(){
+  const o={};const add=(c,r,f)=>{c=(c||'').toUpperCase();if(!c||c===mine)return;(o[c]=o[c]||{code:c,roles:[],fl:[]});if(!o[c].roles.includes(r))o[c].roles.push(r);if(!o[c].fl.includes(f))o[c].fl.push(f)};
+  try{(saved||[]).forEach(x=>{const f=x.c+' '+x.n;const e=fdata&&fdata.flights&&fdata.flights[x.c+x.n+'_'+x.date];
+    const legs=e&&e.legs&&e.legs.length?e.legs:null;
+    if(legs){legs.forEach((l,i)=>{if(i>0)add(l.from,'Connection',f);add(l.to,i===legs.length-1?'Destination':'Connection',f)})}
+    else{add(x.d,'Destination',f)}})}catch(e){}
+  return Object.values(o)}
+function tripRows(){const t=tripAp();if(!t.length)return '';
+  return '<div class="lbl">Trip airports</div>'+t.map(a=>{
+    const ev=items.filter(i=>LV[i.kind]).sort((x,y)=>LV[y.kind]-LV[x.kind]).find(i=>i.code===a.code);
+    const k=ev?KIND[ev.kind]:(ok?KIND.ok:{t:'?',bg:'#444',fg:'#fff'});
+    return `<div class="row"><div class="c">${a.code}</div><div class="m"><div class="n">${NAMES[a.code]||''}</div><div class="d">${a.roles.join(' / ')} · ${a.fl.join(', ')}${ev&&ev.d?' · '+ev.d:''}</div></div><span class="pill" style="background:${k.bg};color:${k.fg}">${k.t}</span></div>`}).join('')}
 function row(i){const k=KIND[i.kind];
   return `<div class="row"><div class="c">${i.code}</div><div class="m"><div class="n">${NAMES[i.code]||''}</div><div class="d">${i.d}</div></div><span class="pill" style="background:${k.bg};color:${k.fg}">${k.t}</span><button class="st${marks.includes(i.code)?' on':''}" data-m="${i.code}" aria-label="Mark ${i.code}">${marks.includes(i.code)?'\u2605':'\u2606'}</button><button class="x" data-h="${i.code}" aria-label="Hide ${i.code}">×</button></div>`}
 function render(){
@@ -183,7 +196,7 @@ function render(){
     if(!h)h=ok?'<div class="empty">All commercial airports normal</div>':'<div class="empty">Couldn\'t load FAA data. Tap Refresh.</div>';
   }else{h=vis.filter(i=>i.kind===tab).sort((x,y)=>x.code.localeCompare(y.code)).map(row).join('')||'<div class="empty">None right now</div>'}
   $('list').innerHTML=h;
-  segTitle();
+  $('trip').innerHTML=tripRows();segTitle();
   if(hidden.length)$('foot').innerHTML=`Commercial airports only · ${hidden.length} hidden (<a href="#" id="unh" style="color:#7da2ff">show all</a>)`;
 }
 async function refresh(){
@@ -218,6 +231,7 @@ function fl(){
   $('d0').textContent='Today · '+lab(0);$('d1').textContent='Tomorrow · '+lab(1);
   $('d0').classList.toggle('on',day===0);$('d1').classList.toggle('on',day===1);
   const keep=ymd(-1);saved=saved.filter(x=>x.date>=keep);sv('flights',saved);
+  try{render()}catch(e){}
   $('saved').innerHTML=saved.map((x,i)=>`<div class="row" style="display:block"><div style="display:flex;justify-content:space-between"><div class="c" style="width:auto">${x.c} ${x.n}</div><div><span class="d">${x.date===ymd(0)?'Today':x.date===ymd(1)?'Tomorrow':x.date}</span> <button class="x" data-del="${i}" aria-label="Remove">×</button></div></div>${detail(x.c,x.n,x.date,x.o,x.d)}${links(x.c,x.n,x.o,x.d,x.date)}</div>`).join('')||'<div class="empty">No saved flights</div>';
 }
 document.addEventListener('click',e=>{
