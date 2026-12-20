@@ -109,7 +109,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div id="tip" hidden></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='v3.12 · Dec 20, 2026';
+const VERSION='v3.13 · Dec 20, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -310,8 +310,24 @@ function slimA(f){const dep=f.departure||{},arr=f.arrival||{},st=(f.status||'').
   return {ident:(f.number||'').replace(/ /g,''),status:f.status,cancelled:/^Cancel/.test(st),diverted:st==='Diverted',
     from:(dep.airport||{}).iata,to:(arr.airport||{}).iata,out_s,out_e:gone?null:rv,out_a:gone?(out_r||out_s):null,
     in_s,in_e:st==='Arrived'?null:iso(arr.revisedTime),in_a:st==='Arrived'?(in_r||in_s):null,
-    gate_o:dep.gate,gate_d:arr.gate,term_o:dep.terminal,term_d:arr.terminal,dep_delay:delay,reg:ac.reg,type:ac.model}}
+    fll:((dep.airport||{}).location?[dep.airport.location.lat,dep.airport.location.lon]:null),tll:((arr.airport||{}).location?[arr.airport.location.lat,arr.airport.location.lon]:null),gate_o:dep.gate,gate_d:arr.gate,term_o:dep.terminal,term_d:arr.terminal,dep_delay:delay,reg:ac.reg,type:ac.model}}
 const stamp=()=>new Date().toISOString();
+// ---- weather at origin and destination (Open-Meteo, free, no key)
+const APLL={ATL:[33.64,-84.43],AUS:[30.19,-97.67],BNA:[36.12,-86.68],BOS:[42.36,-71.01],BWI:[39.18,-76.67],CLE:[41.41,-81.85],CLT:[35.21,-80.94],CMH:[40.0,-82.89],CVG:[39.05,-84.66],DAL:[32.85,-96.85],DCA:[38.85,-77.04],DEN:[39.86,-104.67],DFW:[32.9,-97.04],DTW:[42.21,-83.35],EWR:[40.69,-74.17],FLL:[26.07,-80.15],HNL:[21.32,-157.92],HOU:[29.65,-95.28],IAD:[38.95,-77.46],IAH:[29.98,-95.34],IND:[39.72,-86.29],JFK:[40.64,-73.78],LAS:[36.08,-115.15],LAX:[33.94,-118.41],LGA:[40.78,-73.87],MCI:[39.3,-94.71],MCO:[28.43,-81.31],MDW:[41.79,-87.75],MEM:[35.04,-89.98],MIA:[25.79,-80.29],MKE:[42.95,-87.9],MSP:[44.88,-93.22],MSY:[29.99,-90.26],OAK:[37.72,-122.22],ORD:[41.98,-87.9],PBI:[26.68,-80.1],PDX:[45.59,-122.6],PHL:[39.87,-75.24],PHX:[33.43,-112.01],PIT:[40.49,-80.23],RDU:[35.88,-78.79],RSW:[26.54,-81.76],SAN:[32.73,-117.19],SAT:[29.53,-98.47],SEA:[47.45,-122.31],SFO:[37.62,-122.38],SJC:[37.36,-121.93],SLC:[40.79,-111.98],SMF:[38.7,-121.59],SNA:[33.68,-117.87],STL:[38.75,-90.37],TPA:[27.98,-82.53],ASE:[39.22,-106.87],BTV:[44.47,-73.15],SYR:[43.11,-76.11],GSO:[36.1,-79.94],ILM:[34.27,-77.9],AVL:[35.44,-82.54],CHS:[32.9,-80.04],SAV:[32.13,-81.2],JAX:[30.49,-81.69],RIC:[37.51,-77.32],ORF:[36.89,-76.2],BUF:[42.94,-78.73],ALB:[42.75,-73.8],BDL:[41.94,-72.68],PVD:[41.72,-71.43],OMA:[41.3,-95.89],ABQ:[35.04,-106.61],TUS:[32.12,-110.94],BOI:[43.56,-116.22],ANC:[61.17,-150.0],OGG:[20.9,-156.43]};
+const WMO={0:'Clear',1:'Mostly clear',2:'Partly cloudy',3:'Cloudy',45:'Fog',48:'Freezing fog',51:'Light drizzle',53:'Drizzle',55:'Heavy drizzle',56:'Freezing drizzle',57:'Freezing drizzle',61:'Light rain',63:'Rain',65:'Heavy rain',66:'Freezing rain',67:'Freezing rain',71:'Light snow',73:'Snow',75:'Heavy snow',77:'Snow grains',80:'Rain showers',81:'Rain showers',82:'Heavy showers',85:'Snow showers',86:'Heavy snow showers',95:'Thunderstorm',96:'Thunderstorm, hail',99:'Thunderstorm, hail'};
+const wxc={},wxp={};
+function wxLoad(code,ll){ll=ll||APLL[code];if(!ll||wxp[code])return;const c=wxc[code];if(c&&Date.now()-c.at<30*6e4)return;wxp[code]=1;
+  fetch(`https://api.open-meteo.com/v1/forecast?latitude=${ll[0]}&longitude=${ll[1]}&hourly=temperature_2m,weather_code,wind_speed_10m,wind_gusts_10m,precipitation_probability&temperature_unit=fahrenheit&wind_speed_unit=mph&timeformat=unixtime&timezone=UTC&forecast_days=3`)
+   .then(r=>r.ok?r.json():Promise.reject()).then(j=>{wxc[code]={at:Date.now(),h:j.hourly};delete wxp[code];fl();showRes()}).catch(()=>{wxc[code]={at:Date.now()-25*6e4,err:1};delete wxp[code];fl();showRes()})}
+function wxAt(code,ll,when){const c=wxc[code];if(!c){wxLoad(code,ll);return (ll||APLL[code])?'loading\u2026':'not available'}if(c.err||!c.h){wxLoad(code,ll);return 'not available'}
+  if(Date.now()-c.at>30*6e4)wxLoad(code,ll);
+  const t=Math.max(Date.now(),Date.parse(when)||Date.now())/1000,ts=c.h.time;let i=0;for(let k=0;k<ts.length;k++)if(Math.abs(ts[k]-t)<Math.abs(ts[i]-t))i=k;
+  const code2=c.h.weather_code[i],g=Math.round(c.h.wind_gusts_10m[i]||0),w=Math.round(c.h.wind_speed_10m[i]||0),p=c.h.precipitation_probability?c.h.precipitation_probability[i]:null;
+  const bad=[45,48,56,57,65,66,67,73,75,82,85,86,95,96,99].includes(code2)||g>=35;
+  return `<span style="color:${bad?'#fbbf24':'#dfe7ff'}">${Math.round(c.h.temperature_2m[i])}\u00b0F ${WMO[code2]||''}</span> \u00b7 wind ${w} mph${g>=25?', gusts '+g:''}${p!=null&&p>=30?' \u00b7 '+p+'% precip':''}`}
+function wxRows(l){const hr=s=>{const d=new Date(s);return isNaN(d)?'now':d.toLocaleTimeString([], {hour:'numeric'})};
+  const a=l.out_a?null:(l.out_e||l.out_s),b=l.in_a?null:(l.in_e||l.in_s);
+  return `<div class="inb"><b>Weather</b><br>${l.from||'?'} ${a&&Date.parse(a)>Date.now()?'at '+hr(a):'now'}: ${wxAt(l.from,l.fll,a)}<br>${l.to||'?'} ${b&&Date.parse(b)>Date.now()?'at '+hr(b):'now'}: ${wxAt(l.to,l.tll,b)}</div>`}
 const done=e=>e&&e.legs&&e.legs.length&&e.legs.every(l=>l.cancelled||(l.in_a&&Date.now()-Date.parse(l.in_a)>3*36e5));
 async function fetchFlight(x,force){const k=x.c+x.n+'_'+x.date,prev=fdata.flights[k];
   if(done(prev))return;
@@ -378,7 +394,7 @@ function detail(c,n,date,o,d){
     return `<div class="leg"><div style="display:flex;justify-content:space-between;align-items:center"><div class="rt">${l.from||'?'} → ${l.to||'?'}</div>${pill(l)}</div>
 <div class="tm"><div><div class="k">${dep[0]}</div><div class="v">${tm(dep[1])}</div><div class="note" style="margin:0">${[l.term_o&&'Terminal '+l.term_o,l.gate_o&&'Gate '+l.gate_o].filter(Boolean).join(' · ')}</div></div>
 <div><div class="k">${arr[0]}</div><div class="v">${tm(arr[1])}</div><div class="note" style="margin:0">${[l.term_d&&'Terminal '+l.term_d,l.gate_d&&'Gate '+l.gate_d].filter(Boolean).join(' · ')}</div></div></div>
-<div class="inb">${[l.type,l.reg].filter(Boolean).join(' · ')||'Aircraft not assigned yet'}${ch?'<br><b>Earlier flights of this plane</b><br>'+ch:''}${l.chainNone&&!ch?'<br>No earlier flights found for this plane today.':''}${l.chainErr?'<br>'+l.chainErr:''}</div>${l.reg&&!l.out_a?`<button class="tk" style="border:0" data-ch="${k}|${i}">${ch?'Update where the plane is':'Where is this plane coming from?'}</button>`:''}</div>`}).join('')+`<div class="note">${e.warn?`<span style="color:#ff8a8a">Could not update: ${e.warn}</span><br>Showing data from ${tm(e.checked)}.`:`Checked ${tm(e.checked)}`}</div>`}
+${wxRows(l)}<div class="inb">${[l.type,l.reg].filter(Boolean).join(' · ')||'Aircraft not assigned yet'}${ch?'<br><b>Earlier flights of this plane</b><br>'+ch:''}${l.chainNone&&!ch?'<br>No earlier flights found for this plane today.':''}${l.chainErr?'<br>'+l.chainErr:''}</div>${l.reg&&!l.out_a?`<button class="tk" style="border:0" data-ch="${k}|${i}">${ch?'Update where the plane is':'Where is this plane coming from?'}</button>`:''}</div>`}).join('')+`<div class="note">${e.warn?`<span style="color:#ff8a8a">Could not update: ${e.warn}</span><br>Showing data from ${tm(e.checked)}.`:`Checked ${tm(e.checked)}`}</div>`}
 chips=DEF.concat(chips.filter(c=>!DEF.includes(c)));sv('chips',chips);
 fl();loadFlights();$('frf').onclick=()=>loadFlights(true);keyUi();
 document.querySelector('.seg [data-v=tr]').click();
