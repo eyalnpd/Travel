@@ -227,6 +227,21 @@ def do_routes():
     save(ROUT, {'updated': stamp(), 'routes': out})
 
 
+def fetch_outlook():
+    """Save the FAA operations plan (planned and possible programs) for the app's FAA outlook."""
+    for name, url in (('opsplan.json', 'https://nasstatus.faa.gov/api/operations-plan'),):
+        try:
+            req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json'})
+            with urllib.request.urlopen(req, timeout=30) as r:
+                body = r.read()
+            json.loads(body)
+            with open(os.path.join(APP, name), 'wb') as f:
+                f.write(body)
+            print('saved', name, len(body))
+        except Exception as e:
+            print('outlook fetch failed:', name, type(e).__name__, e)
+
+
 def edit(title):
     m = re.match(r'^route ([A-Z]{3}) ([A-Z]{3}) (\d{4}-\d{2}-\d{2})$', title.strip())
     if m:
@@ -251,6 +266,7 @@ def edit(title):
 
 
 def main():
+    fetch_outlook()
     tracked = load(TRACK, [])
     keep = (now() - dt.timedelta(days=1)).strftime('%Y-%m-%d')
     tracked = [t for t in tracked if t['date'] >= keep]
