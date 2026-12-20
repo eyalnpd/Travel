@@ -110,7 +110,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div id="tip" hidden></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='v3.14 · Dec 20, 2026';
+const VERSION='v3.15 · Dec 20, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -337,10 +337,42 @@ async function fetchFlight(x,force){const k=x.c+x.n+'_'+x.date,prev=fdata.flight
     let all=(Array.isArray(data)?data:[]).filter(f=>!f.isCargo).map(slimA).filter(l=>l.out_s);
     let legs=all.filter(l=>(!x.o||l.from===x.o)&&(!x.d||l.to===x.d));if(!legs.length)legs=all;
     legs.sort((p,q)=>p.out_s<q.out_s?-1:1);legs=legs.slice(0,3);
-    legs.forEach(l=>{const o=((prev&&prev.legs)||[]).find(p=>p.from===l.from&&p.to===l.to);if(o){l.chain=o.chain;if(!l.reg)l.reg=o.reg}});
-    fdata.flights[k]={legs,checked:stamp()}}
+    legs.forEach(l=>{const o=((prev&&prev.legs)||[]).find(p=>p.from===l.from&&p.to===l.to);if(o){l.chain=o.chain;l.guess=o.guess;l.guessAt=o.guessAt;if(!l.reg)l.reg=o.reg}});
+    fdata.flights[k]={legs,checked:stamp()};for(const l of legs)await guessInbound(x,l)}
   catch(e){fdata.flights[k]=prev&&prev.legs?Object.assign({},prev,{warn:emsg(e)}):{error:emsg(e),checked:stamp()}}
   sv('fcache',fdata.flights)}
+// ---- likely inbound plane (estimate) from the arrivals board at the origin
+async function guessInbound(x,l){
+  if(l.out_a||l.cancelled||(l.chain&&l.chain.length)||!l.from||!l.out_s)return;
+  const dep=Date.parse(l.out_e||l.out_s),mins=(dep-Date.now())/6e4;if(mins>540||mins<-30)return;
+  if(l.guessAt&&Date.now()-Date.parse(l.guessAt)<90*6e4)return;
+  try{const data=await adb(`/flights/airports/iata/${l.from}`,{offsetMinutes:'-120',durationMinutes:'720',direction:'Arrival',withLeg:'true',withCancelled:'false',withCodeshared:'false',withCargo:'false',withPrivate:'false'});
+    const rows=((data&&data.arrivals)||[]).map(a=>{let dp=a.departure,ar=a.arrival;const mv=a.movement;if(!ar&&mv){ar=Object.assign({},mv);delete ar.airport;dp={airport:mv.airport}}
+      const y=slimA(Object.assign({},a,{departure:dp||{},arrival:Object.assign({airport:{iata:l.from}},ar||{})}));y.to=y.to||l.from;return y});
+    const al=(l.ident||x.c).slice(0,2),norm=t=>String(t||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+    let c=rows.filter(y=>y.ident&&y.ident.slice(0,2)===al&&y.ident!==l.ident).map(y=>({y,t:Date.parse(y.in_a||y.in_e||y.in_s)})).filter(o=>o.t&&dep-o.t>=25*6e4&&dep-o.t<=180*6e4);
+    if(l.reg){const m=c.filter(o=>o.y.reg&&norm(o.y.reg)===norm(l.reg));if(m.length)c=m}
+    else if(l.type){const m=c.filter(o=>o.y.type&&norm(o.y.type)===norm(l.type));if(m.length)c=m}
+    c.sort((p,q)=>Math.abs((dep-p.t)/6e4-55)-Math.abs((dep-q.t)/6e4-55));
+    l.guess=c.length?Object.assign({n:c.length,sure:!!(l.reg&&c[0].y.reg&&norm(c[0].y.reg)===norm(l.reg))},c[0].y):null;l.guessAt=stamp()}catch(e){}}
+// ---- live position of the plane (free ADS-B feeds, no key)
+const acc={},acp={};
+function acLoad(reg){reg=reg.replace(/[^A-Za-z0-9]/g,'').toUpperCase();if(!reg||acp[reg])return;const c=acc[reg];if(c&&Date.now()-c.at<2*6e4)return;acp[reg]=1;
+  const urls=[`https://api.adsb.lol/v2/reg/${reg}`,`https://api.airplanes.live/v2/reg/${reg}`,`https://opendata.adsb.fi/api/v2/registration/${reg}`];
+  (async()=>{let out={at:Date.now(),err:1};for(const u of urls){try{const r=await fetch(u);if(!r.ok)continue;const j=await r.json();const a=(j.ac||j.aircraft||[])[0];out={at:Date.now(),a:a||null};break}catch(e){}}
+    acc[reg]=out;delete acp[reg];fl();showRes()})()}
+const miles=(a,b)=>{const R=3959,p=Math.PI/180,x=Math.sin((b[0]-a[0])*p/2)**2+Math.cos(a[0]*p)*Math.cos(b[0]*p)*Math.sin((b[1]-a[1])*p/2)**2;return 2*R*Math.asin(Math.sqrt(x))};
+function acLine(reg,l){const k=reg.replace(/[^A-Za-z0-9]/g,'').toUpperCase(),c=acc[k];if(!c){acLoad(reg);return 'Plane now: checking\u2026'}if(Date.now()-c.at>2*6e4)acLoad(reg);
+  if(c.err)return 'Plane now: position not available right now.';if(!c.a||c.a.lat==null)return 'Plane now: not visible on trackers (often means parked).';
+  const a=c.a,pos=[a.lat,a.lon],org=l.fll||APLL[l.from],gnd=a.alt_baro==='ground'||(+a.gs<40&&(+a.alt_baro||0)<3000);
+  let near=null,nd=1e9;Object.keys(APLL).forEach(q=>{const d=miles(pos,APLL[q]);if(d<nd){nd=d;near=q}});
+  const dist=org?Math.round(miles(pos,org)):null,fl2=(a.flight||'').trim();
+  if(gnd)return `Plane now: <span style="color:#dfe7ff">on the ground${nd<6?' at '+near:''}</span>${dist!=null&&!(nd<6&&near===l.from)?' \u00b7 '+dist+' mi from '+l.from:''}${nd<6&&near===l.from?' \u00b7 <span style="color:#4ade80">already at '+l.from+'</span>':''}`;
+  return `Plane now: <span style="color:#dfe7ff">in the air${fl2?' as '+fl2:''}</span> \u00b7 ${Math.round((+a.alt_baro||0)/100)*100} ft${dist!=null?' \u00b7 '+dist+' mi from '+l.from:''}`}
+function inbRows(l){if(l.out_a||l.cancelled)return '';const g=l.guess,reg=l.reg||(g&&g.reg);let h='';
+  if(g&&!(l.chain&&l.chain.length))h+=`<b>${g.sure?'Plane is coming from':'Likely inbound plane (estimate)'}</b><br>${g.ident} ${g.from||'?'}\u2192${g.to||l.from} \u00b7 ${g.in_a?'landed '+tm(g.in_a):'lands '+tm(g.in_e||g.in_s)}${g.out_a||g.in_a?'':' \u00b7 not departed yet'}${g.dep_delay>=900?' \u00b7 <span style="color:#fbbf24">running '+Math.round(g.dep_delay/60)+' min late</span>':''}<br>`;
+  if(reg)h+=acLine(reg,l);
+  return h?`<div class="inb">${h}</div>`:''}
 async function fetchChain(k,i){const e=fdata.flights[k],l=e&&e.legs&&e.legs[i];if(!l||!l.reg)return;
   try{const data=await adb(`/flights/reg/${l.reg.replace(/ /g,'')}/${k.split('_')[1]}`,{dateLocalRole:'Both'});
     l.chain=(Array.isArray(data)?data:[]).map(slimA).filter(p=>p.out_s&&p.out_s<l.out_s).sort((p,q)=>p.out_s<q.out_s?1:-1).slice(0,3);l.chainAt=stamp();
@@ -399,7 +431,7 @@ function detail(c,n,date,o,d){
     return `<div class="leg"><div style="display:flex;justify-content:space-between;align-items:center"><div class="rt">${l.from||'?'} → ${l.to||'?'}</div>${pill(l)}</div>
 <div class="tm"><div><div class="k">${dep[0]}</div><div class="v">${tm(dep[1])}</div><div class="note" style="margin:0">${[l.term_o&&'Terminal '+l.term_o,l.gate_o&&'Gate '+l.gate_o].filter(Boolean).join(' · ')}</div></div>
 <div><div class="k">${arr[0]}</div><div class="v">${tm(arr[1])}</div><div class="note" style="margin:0">${[l.term_d&&'Terminal '+l.term_d,l.gate_d&&'Gate '+l.gate_d].filter(Boolean).join(' · ')}</div></div></div>
-${wxRows(l)}<div class="inb">${[l.type,l.reg].filter(Boolean).join(' · ')||'Aircraft not assigned yet'}${ch?'<br><b>Earlier flights of this plane</b><br>'+ch:''}${l.chainNone&&!ch?'<br>No earlier flights found for this plane today.':''}${l.chainErr?'<br>'+l.chainErr:''}</div>${l.reg&&!l.out_a?`<button class="tk" style="border:0" data-ch="${k}|${i}">${ch?'Update where the plane is':'Where is this plane coming from?'}</button>`:''}</div>`}).join('')+`<div class="note">${e.warn?`<span style="color:#ff8a8a">Could not update: ${e.warn}</span><br>Showing data from ${tm(e.checked)}.`:`Checked ${tm(e.checked)}`}</div>`}
+${wxRows(l)}${inbRows(l)}<div class="inb">${[l.type,l.reg].filter(Boolean).join(' · ')||'Aircraft not assigned yet'}${ch?'<br><b>Earlier flights of this plane</b><br>'+ch:''}${l.chainNone&&!ch?'<br>No earlier flights found for this plane today.':''}${l.chainErr?'<br>'+l.chainErr:''}</div>${l.reg&&!l.out_a?`<button class="tk" style="border:0" data-ch="${k}|${i}">${ch?'Update where the plane is':'Where is this plane coming from?'}</button>`:''}</div>`}).join('')+`<div class="note">${e.warn?`<span style="color:#ff8a8a">Could not update: ${e.warn}</span><br>Showing data from ${tm(e.checked)}.`:`Checked ${tm(e.checked)}`}</div>`}
 chips=DEF.concat(chips.filter(c=>!DEF.includes(c)));sv('chips',chips);
 fl();loadFlights();$('frf').onclick=()=>loadFlights(true);keyUi();
 document.querySelector('.seg [data-v=tr]').click();
