@@ -34,6 +34,7 @@ h1{margin:0;font-size:28px}.sub{font-size:14px;color:var(--mute);margin-top:2px}
 .seg{display:flex;background:var(--card);border-radius:12px;padding:3px;margin-bottom:14px}
 .seg button{flex:1;border:0;background:none;color:var(--mute);padding:9px;border-radius:10px;font-size:15px;font-weight:600}
 .seg button{padding:9px 2px}#trn{display:none;background:#fbbf24;color:#1a1300;border-radius:99px;padding:1px 7px;font-size:12px;margin-left:5px}#trn.has{display:inline-block}
+.seg{align-items:stretch}.seg button{line-height:1.25}#segair{flex:1.9}
 .seg button.on{background:#26335a;box-shadow:inset 0 0 0 1px #2b4fff;color:#fff}.seg button{font-weight:700}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#4a5a85;margin-right:6px}.st{background:none;border:0;font-size:24px;line-height:1;padding:0 2px;color:#4a5a85}.st.on{color:#fbbf24}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 14px}
 .chip{border:0;background:var(--card);color:var(--mute);border-radius:99px;padding:9px 14px;font-size:15px;font-weight:600}
@@ -102,7 +103,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 </div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='v3.5 · Dec 20, 2026';
+const VERSION='v3.6 · Dec 20, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -166,20 +167,24 @@ const LV={stop:4,closure:4,gdp:3,delay:2,ok:1},LC=['#4a5a85','#4ade80','#fbbf24'
 function tl(i){const d=i.d||'';if(i.kind==='stop')return 'stop';if(i.kind==='closure')return 'closed';
   if(i.kind==='gdp'){const m=d.match(/avg ([^·]+)/);return m?m[1].trim().replace(/ h /,'h ').replace(/ min$/,'m').replace(/ /g,''):''}
   if(i.kind==='delay'){const m=d.match(/\+(\d+) min/);return m?'+'+m[1]+'m':''}return ''}
+function apLv(c){let w=null;items.filter(i=>i.code===c&&LV[i.kind]).forEach(i=>{if(!w||LV[i.kind]>LV[w.kind])w=i});return w}
 function segTitle(){
-  let lv=1,txt='FAA';
-  if(!ok){lv=0}
-  else if(marks.length||tripAp().length){let w=null;marks.concat(tripAp().map(a=>a.code)).forEach(c=>{items.filter(i=>i.code===c&&LV[i.kind]).forEach(i=>{if(!w||LV[i.kind]>LV[w.kind])w=i})});
-    if(w){lv=LV[w.kind];txt='FAA · '+w.code+(tl(w)?' '+tl(w):'')}else{txt='FAA · '+(marks[0]||tripAp()[0].code)+' OK'}}
-  else{items.forEach(i=>{if(LV[i.kind]>lv)lv=Math.max(lv,Math.min(LV[i.kind],2))})}
-  $('segt').textContent=txt;$('segair').style.color=LC[lv];$('segdot').style.background=LC[lv]}
+  let lv=1,line='';
+  const codes=tripAp().map(a=>a.code);marks.forEach(c=>{if(!codes.includes(c))codes.push(c)});
+  if(!ok){lv=0;line='no data'}
+  else if(codes.length){
+    const parts=codes.slice(0,4).map(c=>{const w=apLv(c),l=w?LV[w.kind]:1;if(l>lv)lv=l;return `<span style="color:${LC[l]}">${c}${w?(tl(w)?' '+tl(w):' !'):' \u2713'}</span>`});
+    codes.slice(4).forEach(c=>{const w=apLv(c);if(w&&LV[w.kind]>lv)lv=LV[w.kind]});
+    line=parts.join('<span style="color:#4a5a85"> \u203a </span>')+(codes.length>4?' +'+(codes.length-4):'')}
+  else{let n=0;items.forEach(i=>{if(LV[i.kind]>1){n++;lv=2}});line=n?n+' with delays':'all normal'}
+  $('segt').innerHTML='FAA<br><span style="font-size:11px;font-weight:600;color:'+LC[lv]+'">'+line+'</span>';$('segair').style.color=LC[lv];$('segdot').style.background=LC[lv]}
 function tripAp(){
-  const o={};const add=(c,r,f)=>{c=(c||'').toUpperCase();if(!c||c===mine)return;(o[c]=o[c]||{code:c,roles:[],fl:[]});if(!o[c].roles.includes(r))o[c].roles.push(r);if(!o[c].fl.includes(f))o[c].fl.push(f)};
+  const o={},order=[];const add=(c,r,f)=>{c=(c||'').toUpperCase();if(!c)return;if(!o[c]){o[c]={code:c,roles:[],fl:[]};order.push(c)}if(!o[c].roles.includes(r))o[c].roles.push(r);if(!o[c].fl.includes(f))o[c].fl.push(f)};
   try{(saved||[]).forEach(x=>{const f=x.c+' '+x.n;const e=fdata&&fdata.flights&&fdata.flights[x.c+x.n+'_'+x.date];
     const legs=e&&e.legs&&e.legs.length?e.legs:null;
-    if(legs){legs.forEach((l,i)=>{if(i>0)add(l.from,'Connection',f);add(l.to,i===legs.length-1?'Destination':'Connection',f)})}
-    else{add(x.d,'Destination',f)}})}catch(e){}
-  return Object.values(o)}
+    if(legs){legs.forEach((l,i)=>{add(l.from,i===0?'Origin':'Transit',f);add(l.to,i===legs.length-1?'Destination':'Transit',f)})}
+    else{add(x.o,'Origin',f);add(x.d,'Destination',f)}})}catch(e){}
+  return order.map(c=>o[c])}
 function tripRows(){const t=tripAp();if(!t.length)return '';
   return '<div class="lbl">Trip airports</div>'+t.map(a=>{
     const ev=items.filter(i=>LV[i.kind]).sort((x,y)=>LV[y.kind]-LV[x.kind]).find(i=>i.code===a.code);
