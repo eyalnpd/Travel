@@ -69,7 +69,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 </style>
 </head>
 <body>
-<div class="seg"><button data-v="tr">Track<span id="trn"></span></button><button data-v="air" id="segair"><i class="dot" id="segdot"></i><span id="segt">FAA</span></button><button data-v="set" aria-label="Settings" style="flex:0 0 46px">&#9881;</button></div>
+<div class="seg"><button data-v="tr">Track<span id="trn"></span></button><button data-v="air" id="segair"><i class="dot" id="segdot"></i><span id="segt">FAA</span></button><button data-v="set" id="segset" aria-label="Settings" style="flex:0 0 46px;font-size:19px">&#9881;&#xFE0E;</button></div>
 <div id="v-tr" hidden>
 <div class="head"><div><h1>Travel Status</h1><div class="sub" id="trsub">Flights you are tracking</div></div><button class="rf" id="frf">&#8635; Refresh</button></div>
 <div id="saved"></div>
@@ -110,7 +110,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div id="tip" hidden></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='v4.2 · Dec 20, 2026';
+const VERSION='v4.3 · Dec 20, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -432,7 +432,7 @@ async function testKey(){const st=$('kst'),k=akey();if(!k)return;keyUi.hold=fals
   st.innerHTML='Testing the key ('+info+')\u2026';
   try{await adb('/airports/iata/RDU');keyUi.ok=true;keyUi();loadFlights(true)}
   catch(e){keyUi.ok=false;keyUi.hold=true;st.innerHTML='<span style="color:#ff8a8a">Key test failed: '+emsg(e)+'</span><br>Saved key '+info+'. Compare the last 4 characters and the length with the key shown on API.Market.'}}
-function keyUi(){const st=$('kst');if(!st)return;if(keyUi.hold)return;st.style.color=keyUi.ok?'#4ade80':'';st.textContent=akey()?((keyUi.ok?'Key works \u2713 \u00b7 ':'')+'Key saved \u2713 (ends in \u2026'+akey().slice(-4)+', '+akey().length+' characters) \u00b7 '+units()+' of '+CAP+' lookup units used this month. Paste a new key above to replace it.'):'No key saved yet.';
+function keyUi(){const gs=$('segset');if(gs){const no=!akey()||keyUi.ok===false;gs.style.color=no?'#ff4d4d':'';gs.setAttribute('aria-label',no?'Settings, flight data key needed':'Settings')}const st=$('kst');if(!st)return;if(keyUi.hold)return;st.style.color=keyUi.ok?'#4ade80':'';st.textContent=akey()?((keyUi.ok?'Key works \u2713 \u00b7 ':'')+'Key saved \u2713 (ends in \u2026'+akey().slice(-4)+', '+akey().length+' characters) \u00b7 '+units()+' of '+CAP+' lookup units used this month. Paste a new key above to replace it.'):'No key saved yet.';
   $('khint').innerHTML=akey()?'':'Live data is off. Add your key in Settings \u2699.'}
 document.addEventListener('click',e=>{if(e.target.id==='gotr'){e.preventDefault();document.querySelector('.seg [data-v=tr]').click()}if(e.target.closest('#kgo')){e.preventDefault();document.querySelector('.seg [data-v=set]').click()}});
 const isT=(c,n,date)=>saved.some(x=>x.c===c&&x.n===n&&x.date===date);
