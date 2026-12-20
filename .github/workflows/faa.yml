@@ -6,18 +6,22 @@ on:
 permissions:
   contents: write
 jobs:
-  fetch:
+  run:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Download FAA airport status
+      - name: Download FAA data
         run: |
-          curl -fsS --max-time 30 -A "Mozilla/5.0" "https://nasstatus.faa.gov/api/airport-status-information" -o airport-status/faa.xml.new
-          grep -q "AIRPORT_STATUS_INFORMATION" airport-status/faa.xml.new
-          mv airport-status/faa.xml.new airport-status/faa.xml
+          curl -fsS -m 30 -A "Mozilla/5.0" -H "Accept: application/json" "https://nasstatus.faa.gov/api/airport-events" -o airport-status/events.json.new || true
+          if [ -s airport-status/events.json.new ] && head -c1 airport-status/events.json.new | grep -q '[\[{]'; then mv airport-status/events.json.new airport-status/events.json; else rm -f airport-status/events.json.new; fi
+          curl -fsS -m 30 "https://nasstatus.faa.gov/api/airport-status-information" -o airport-status/faa.xml.new || true
+          if grep -q AIRPORT_STATUS_INFORMATION airport-status/faa.xml.new 2>/dev/null; then mv airport-status/faa.xml.new airport-status/faa.xml; else rm -f airport-status/faa.xml.new; fi
       - name: Commit if changed
         run: |
           git config user.name "github-actions"
           git config user.email "actions@github.com"
-          git add airport-status/faa.xml
-          git diff --cached --quiet || (git commit -m "Update FAA data" && git push)
+          git add airport-status/faa.xml airport-status/events.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Update FAA data"
+            for i in 1 2 3; do git pull --rebase && git push && break; sleep 5; done
+          fi
