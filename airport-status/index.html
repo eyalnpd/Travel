@@ -108,7 +108,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div id="tip" hidden></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='v3.8 · Dec 20, 2026';
+const VERSION='v3.9 · Dec 20, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -261,8 +261,8 @@ const ALL=AIR.concat(MORE),air=c=>ALL.find(a=>a[0]===c);
 let chips=ld('chips',['UA','DL','AA']),sel=ld('sel','UA'),day=0,saved=ld('flights',[]);
 const ymd=o=>{const d=new Date();d.setDate(d.getDate()+o);return d.toISOString?new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,10):''};
 const lab=o=>{const d=new Date();d.setDate(d.getDate()+o);return d.toLocaleDateString([], {month:'short',day:'numeric'})};
-function links(c,n,o,d,dt){const a=air(c),f=c+n;const u=(c==='UA'&&o&&d&&dt)?`https://www.united.com/en/us/flightstatus/details/${n}/${dt}/${o}/${d}/UA`:null;
-  return `<details class="ml"><summary>Links \u203a</summary><div class="lk">${u?`<a style="background:#2b4fff;color:#fff" target="_blank" rel="noopener" href="${u}">United: aircraft &amp; inbound</a>`:''}<a target="_blank" rel="noopener" href="https://www.flightaware.com/live/flight/${a[2]}${n}">FlightAware</a><a target="_blank" rel="noopener" href="https://www.flightradar24.com/data/flights/${f.toLowerCase()}">Flightradar24</a><a target="_blank" rel="noopener" href="${a[3]||'https://www.google.com/search?q='+encodeURIComponent('flight status '+f)}">${a[1]} site</a></div></details>`}
+function links(c,n,o,d,dt){const a=air(c),f=c+n;const u=(c==='UA'&&o&&d&&dt)?`https://www.united.com/en/us/flightstatus/details/${n}/${dt}/${o}/${d}/UA`:(a[3]||'https://www.google.com/search?q='+encodeURIComponent('flight status '+f));
+  return `<div class="lk"><a style="background:#2b4fff;color:#fff" target="_blank" rel="noopener" href="${u}">${a[1]} status</a><a target="_blank" rel="noopener" href="https://www.flightaware.com/live/flight/${a[2]}${n}">FlightAware</a><a target="_blank" rel="noopener" href="https://www.flightradar24.com/data/flights/${f.toLowerCase()}">Flightradar24</a></div>`}
 function fl(){
   $('chips').innerHTML=chips.map(c=>`<button class="chip${c===sel?' on':''}" data-c="${c}">${air(c)[1]}${AIR.some(a=>a[0]===c)?'':` <span data-r="${c}">×</span>`}</button>`).join('')+'<button class="chip" data-add="1">+ Add</button>';
   $('d0').textContent='Today · '+lab(0);$('d1').textContent='Tomorrow · '+lab(1);
@@ -357,7 +357,7 @@ function showRoute(){const {o,d,date}=rsel;const e=rdata&&rdata.routes&&rdata.ro
   else if(!e.flights.length)h+=`<div class="note">No flights found. Checked ${tm(e.checked)}.</div>`;
   else h+=e.flights.map(f=>{const m=(f.ident||'').match(/^([A-Z0-9]{2})(\d{1,4})$/);const [t,bg,fg]=stat(f);
     const on=m&&isT(m[1],m[2],date);return `<div class="leg" ${m?`data-tk="${m[1]}|${m[2]}|${o}|${d}|${date}"`:''} style="cursor:pointer"><div style="display:flex;justify-content:space-between;align-items:center"><div class="rt"><span style="color:${on?'#fbbf24':'#4a5a85'}">${on?'\u2605':'\u2606'}</span> ${f.ident}</div><span class="pill" style="background:${bg};color:${fg}">${t}</span></div><div class="inb">${tm(f.out_a||f.out_e||f.out_s)} → ${tm(f.in_a||f.in_e||f.in_s)}${f.gate_o?' · Gate '+f.gate_o:''}${f.type?' · '+f.type:''}</div></div>`}).join('')+`<div class="note">Checked ${tm(e.checked)}</div>`;
-  h+=`<details class="ml"><summary>Links \u203a</summary><div class="lk"><a target="_blank" rel="noopener" href="${fa}">FlightAware route</a><a target="_blank" rel="noopener" href="https://www.flightaware.com/live/airport/K${o}/departures">${o} departures</a></div></details></div>`;
+  h+=`<div class="lk"><a target="_blank" rel="noopener" href="${fa}">FlightAware route</a><a target="_blank" rel="noopener" href="https://www.flightaware.com/live/airport/K${o}/departures">${o} departures</a></div></div>`;
   $('res').innerHTML=h}
 const tm=s=>{if(!s)return '--';const d=new Date(s);return isNaN(d)?'--':d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})};
 function stat(l){if(l.cancelled)return['Cancelled','#c4271f','#fff'];if(l.diverted)return['Diverted','#c4271f','#fff'];
