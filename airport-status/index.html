@@ -110,7 +110,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div id="tip" hidden></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='v5.1 · Dec 20, 2026';
+const VERSION='v5.2 · Dec 20, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -594,10 +594,12 @@ function detail(c,n,date,o,d){
     const arr=l.in_a?['Arrived',l.in_a]:l.in_e?['Arrives (est.)',l.in_e]:['Arrives',l.in_s];
     const tcol=(now,sch)=>{const d=(Date.parse(now||sch)-Date.parse(sch))/6e4;return l.cancelled?'#ff6b6b':isNaN(d)||d<=0?'#4ade80':d>=15?'#fbbf24':''};
     const dcol=tcol(l.out_a||l.out_e,l.out_s),acol=tcol(l.in_a||l.in_e,l.in_s);
+    const off=(now,sch,col)=>{if(l.cancelled||!sch)return '';const d=Math.round((Date.parse(now||sch)-Date.parse(sch))/6e4);if(isNaN(d))return '';
+      return ` <span style="font-size:12px;font-weight:600;color:${col||'#dfe7ff'};white-space:nowrap">${d===0?'on time':(d>0?'+':'\u2212')+Math.abs(d)+' min'}</span>`};
     const ch=(l.chain||[]).map(x=>`${x.ident} ${x.from}→${x.to} · ${stat(x)[0]}${x.in_a?' '+tm(x.in_a):x.out_a?'':' · dep '+tm(x.out_e||x.out_s)}`).join('<br>');
     return `<div class="leg"><div style="display:flex;justify-content:space-between;align-items:center"><div class="rt">${l.from||'?'} → ${l.to||'?'}</div>${pill(l)}</div>
-<div class="tm"><div><div class="k">${dep[0]}</div><div class="v"${dcol?` style="color:${dcol}"`:''}>${tm(dep[1])}</div><div class="note" style="margin:0">${[l.term_o&&'Terminal '+TV(l.term_o),l.gate_o&&'Gate '+GV(l.gate_o)].filter(Boolean).join(' · ')}</div></div>
-<div><div class="k">${arr[0]}</div><div class="v"${acol?` style="color:${acol}"`:''}>${tm(arr[1])}</div><div class="note" style="margin:0">${[l.term_d&&'Terminal '+TV(l.term_d),l.gate_d&&'Gate '+GV(l.gate_d)].filter(Boolean).join(' · ')}</div></div></div>
+<div class="tm"><div><div class="k">${dep[0]}</div><div class="v"${dcol?` style="color:${dcol}"`:''}>${tm(dep[1])}${off(l.out_a||l.out_e,l.out_s,dcol)}</div><div class="note" style="margin:0">${[l.term_o&&'Terminal '+TV(l.term_o),l.gate_o&&'Gate '+GV(l.gate_o)].filter(Boolean).join(' · ')}</div></div>
+<div><div class="k">${arr[0]}</div><div class="v"${acol?` style="color:${acol}"`:''}>${tm(arr[1])}${off(l.in_a||l.in_e,l.in_s,acol)}</div><div class="note" style="margin:0">${[l.term_d&&'Terminal '+TV(l.term_d),l.gate_d&&'Gate '+GV(l.gate_d)].filter(Boolean).join(' · ')}</div></div></div>
 ${sigBlock(X,l,CM)}<div class="inb">${[l.type,l.reg].filter(Boolean).join(' · ')}${ch?'<br><b>Earlier flights of this plane</b><br>'+ch:''}${l.chainNone&&!ch?'<br>No earlier flights found for this plane today.':''}${l.chainErr?'<br>'+l.chainErr:''}</div>${l.reg&&!l.out_a?`<button class="tk" style="border:0" data-ch="${k}|${i}">${ch?'Update where the plane is':'Where is this plane coming from?'}</button>`:''}${l.in_a||!isT(c,n,date)?'':`<div class="lk"><a href="#" data-bk="${k}|${i}">${bkOpen[k+'|'+i]?'Hide backup flights':'Backup flights \u203a'}</a></div>`}${bkRows(X,l,i)}</div>`}).join('')+`<div class="note">${e.warn?`<span style="color:#ff8a8a">Could not update: ${e.warn}</span><br>Showing data from ${tm(e.checked)}.`:`Checked ${tm(e.checked)}`}</div>`}
 chips=DEF.concat(chips.filter(c=>!DEF.includes(c)));sv('chips',chips);
 fl();$('frf').onclick=()=>loadFlights(true);keyUi();
