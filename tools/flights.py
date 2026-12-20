@@ -163,42 +163,68 @@ def icao(c):
     return 'K' + c if len(c) == 3 and c.isalpha() else c
 
 
+def fids(code, start, end):
+    """Departures board for one airport between two local times (max 12 h per call, 2 units)."""
+    return api('/flights/airports/iata/%s/%s/%s' % (code, start, end),
+               {'direction': 'Departure', 'withLeg': 'true', 'withCancelled': 'true',
+                'withCodeshared': 'false', 'withCargo': 'false', 'withPrivate': 'false'})
+
+
+def slim_fids(x, origin):
+    dep = x.get('departure') or {}
+    arr = x.get('arrival') or {}
+    mv = x.get('movement') or {}
+    if not dep and mv:            # short form: movement = the other airport + local times here
+        dep = {k: v for k, v in mv.items() if k != 'airport'}
+        arr = {'airport': mv.get('airport')}
+    f = dict(x)
+    f['departure'] = dict(dep, airport=dep.get('airport') or {'iata': origin})
+    f['arrival'] = arr
+    return slim(f)
+
+
 def do_routes():
     reqs = load(RQ, [])
+    today = now().strftime('%Y-%m-%d')
     keep = (now() - dt.timedelta(days=1)).strftime('%Y-%m-%d')
     reqs = [r for r in reqs if r['date'] >= keep]
     save(RQ, reqs)
     old = load(ROUT, {}).get('routes', {})
     out = {}
+    stamp = lambda: now().strftime('%Y-%m-%dT%H:%M:%SZ')
     for r in reqs:
         key = f"{r['o']}-{r['d']}_{r['date']}"
         prev = old.get(key)
-        # refresh at most every 20 minutes
-        if prev and prev.get('checked') and (now() - parse_time(prev['checked'])) < dt.timedelta(minutes=20):
+        t = parse_time((prev or {}).get('checked') or '')
+        # a day's list costs 4 units: refresh every 2 h on the day itself, otherwise keep what we have
+        fresh = t and (now() - t < dt.timedelta(hours=2) or r['date'] != today)
+        if prev and not prev.get('error') and fresh:
             out[key] = prev
             continue
         if not KEY:
-            out[key] = {'error': 'No FlightAware key set'}
+            out[key] = {'error': 'No AeroDataBox key set'}
             continue
-        day = dt.datetime.strptime(r['date'], '%Y-%m-%d').replace(tzinfo=dt.timezone.utc)
-        start = day + dt.timedelta(hours=5)
-        end = start + dt.timedelta(hours=24)
-        fmt = lambda x: x.strftime('%Y-%m-%dT%H:%M:%SZ')
         try:
-            data = api('/airports/%s/flights/to/%s' % (icao(r['o']), icao(r['d'])),
-                       {'type': 'Airline', 'start': fmt(start), 'end': fmt(end), 'max_pages': 1})
-            fl = []
-            for f in data.get('flights', []):
-                x = slim(f)
-                if x['ident'] and (x['out_s'] or x['out_e']):
-                    fl.append(x)
-            fl.sort(key=lambda x: x['out_s'] or x['out_e'] or '')
-            out[key] = {'flights': fl, 'checked': now().strftime('%Y-%m-%dT%H:%M:%SZ')}
+            rows = []
+            for a, b in (('00:00', '11:59'), ('12:00', '23:59')):
+                data = fids(r['o'], r['date'] + 'T' + a, r['date'] + 'T' + b)
+                rows += (data.get('departures') or []) if isinstance(data, dict) else []
+            fl, seen = [], set()
+            for x in rows:
+                y = slim_fids(x, r['o'])
+                if y['to'] != r['d'] or not y['ident'] or y['ident'] in seen:
+                    continue
+                seen.add(y['ident'])
+                fl.append(y)
+            fl.sort(key=lambda y: y['out_s'] or y['out_e'] or '')
+            out[key] = {'flights': fl, 'checked': stamp()}
         except urllib.error.HTTPError as e:
-            out[key] = {'error': f'FlightAware error {e.code}', 'checked': now().strftime('%Y-%m-%dT%H:%M:%SZ')}
+            out[key] = prev if prev and not prev.get('error') else {'error': f'AeroDataBox error {e.code}', 'checked': stamp()}
+        except RuntimeError:
+            out[key] = prev or {'error': 'Monthly lookup limit reached'}
         except Exception as e:
             out[key] = {'error': 'Search failed: ' + type(e).__name__}
-    save(ROUT, {'updated': now().strftime('%Y-%m-%dT%H:%M:%SZ'), 'routes': out})
+    save(ROUT, {'updated': stamp(), 'routes': out})
 
 
 def edit(title):
@@ -251,6 +277,7 @@ def main():
             out[key] = old.get(key) or {'error': 'Monthly lookup limit reached'}
         except Exception as e:
             out[key] = {'error': 'Lookup failed: ' + type(e).__name__}
+    do_routes()
     save(OUT, {'updated': now().strftime('%Y-%m-%dT%H:%M:%SZ'), 'month': month, 'units': units, 'flights': out})
     print('flights:', len(out), 'api calls:', calls, 'units used this month:', units)
 
