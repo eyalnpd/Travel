@@ -112,7 +112,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div id="tip" hidden></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='v6.1 · Dec 20, 2026';
+const VERSION='v6.2 · Dec 20, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -145,7 +145,7 @@ function parse(xml){
 const tf=s=>{const d=new Date(s);return isNaN(d)?'':d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})};
 function parseEv(arr){
   const out=[];let latest=0;
-  const rs=o=>(o.reason||o.simpleText||o.text||'').replace(/^[A-Z ]+\/\s*/,'').trim();
+  const rs=o=>(o.reason||o.impactingCondition||o.simpleText||o.text||'').replace(/^[A-Z ]+\/\s*/,'').trim();
   const J=(...p)=>p.filter(Boolean).join(' · ');
   const mx=o=>{const t=Date.parse(o&&(o.updateTime||o.updatedAt));if(t>latest)latest=t};
   arr.forEach(a=>{const code=a.airportId;if(!code)return;
