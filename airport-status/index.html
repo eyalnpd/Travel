@@ -110,7 +110,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div id="tip" hidden></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='v4.3 · Dec 20, 2026';
+const VERSION='v4.4 · Dec 20, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -430,7 +430,7 @@ async function fetchRoute(o,d,date){const k=o+'-'+d+'_'+date;
   const keep=ymd(-1);Object.keys(rdata.routes).forEach(x=>{if(x.split('_')[1]<keep)delete rdata.routes[x]});sv('rcache',rdata.routes)}
 async function testKey(){const st=$('kst'),k=akey();if(!k)return;keyUi.hold=false;st.style.color='';const info='ends in \u2026'+k.slice(-4)+', '+k.length+' characters'+(/[^\x21-\x7e]/.test(k)?', contains unusual characters':'');
   st.innerHTML='Testing the key ('+info+')\u2026';
-  try{await adb('/airports/iata/RDU');keyUi.ok=true;keyUi();loadFlights(true)}
+  try{await adb('/airports/iata/RDU');keyUi.ok=true;keyUi()}
   catch(e){keyUi.ok=false;keyUi.hold=true;st.innerHTML='<span style="color:#ff8a8a">Key test failed: '+emsg(e)+'</span><br>Saved key '+info+'. Compare the last 4 characters and the length with the key shown on API.Market.'}}
 function keyUi(){const gs=$('segset');if(gs){const no=!akey()||keyUi.ok===false;gs.style.color=no?'#ff4d4d':'';gs.setAttribute('aria-label',no?'Settings, flight data key needed':'Settings')}const st=$('kst');if(!st)return;if(keyUi.hold)return;st.style.color=keyUi.ok?'#4ade80':'';st.textContent=akey()?((keyUi.ok?'Key works \u2713 \u00b7 ':'')+'Key saved \u2713 (ends in \u2026'+akey().slice(-4)+', '+akey().length+' characters) \u00b7 '+units()+' of '+CAP+' lookup units used this month. Paste a new key above to replace it.'):'No key saved yet.';
   $('khint').innerHTML=akey()?'':'Live data is off. Add your key in Settings \u2699.'}
@@ -535,7 +535,10 @@ function detail(c,n,date,o,d){
 <div><div class="k">${arr[0]}</div><div class="v">${tm(arr[1])}</div><div class="note" style="margin:0">${[l.term_d&&'Terminal '+l.term_d,l.gate_d&&'Gate '+l.gate_d].filter(Boolean).join(' · ')}</div></div></div>
 ${fxRows(l)}${faaRows(l)}${inbRows(l)}<div class="inb">${[l.type,l.reg].filter(Boolean).join(' · ')||'Aircraft not assigned yet'}${ch?'<br><b>Earlier flights of this plane</b><br>'+ch:''}${l.chainNone&&!ch?'<br>No earlier flights found for this plane today.':''}${l.chainErr?'<br>'+l.chainErr:''}</div>${l.reg&&!l.out_a?`<button class="tk" style="border:0" data-ch="${k}|${i}">${ch?'Update where the plane is':'Where is this plane coming from?'}</button>`:''}${l.in_a||!isT(c,n,date)?'':`<div class="lk"><a href="#" data-bk="${k}|${i}">${bkOpen[k+'|'+i]?'Hide backup flights':'Backup flights \u203a'}</a></div>`}${bkRows(X,l,i)}</div>`}).join('')+`<div class="note">${e.warn?`<span style="color:#ff8a8a">Could not update: ${e.warn}</span><br>Showing data from ${tm(e.checked)}.`:`Checked ${tm(e.checked)}`}</div>`}
 chips=DEF.concat(chips.filter(c=>!DEF.includes(c)));sv('chips',chips);
-fl();loadFlights();$('frf').onclick=()=>loadFlights(true);keyUi();
+fl();$('frf').onclick=()=>loadFlights(true);keyUi();
+function lastChecked(){const ts=$('trsub');if(!ts||!saved.length)return;const t=saved.map(x=>fdata.flights[fkey(x)]).filter(e=>e&&e.checked).map(e=>Date.parse(e.checked));if(!t.length)return;
+  ts.textContent='Last refreshed '+new Date(Math.min(...t)).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})+' \u00b7 tap Refresh for new data';ts.style.color=''}
+lastChecked();
 document.querySelector('.seg [data-v=tr]').click();
 $('ktest').onclick=()=>{if(akey())testKey();else $('kst').textContent='No key saved yet.'};
 $('clr').onclick=()=>{const b=$('clr');if(!b.dataset.arm){b.dataset.arm='1';b.textContent='Tap again to clear';b.style.background='#c4271f';b.style.color='#fff';setTimeout(()=>{delete b.dataset.arm;b.textContent='Clear current trip';b.style.background='#22305a';b.style.color='#dfe7ff'},4000);return}
@@ -548,7 +551,7 @@ if(akey())$('kin').placeholder='Key saved \u2713 (paste a new one to replace it)
 $('ver').textContent='Travel Status '+VERSION;
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 $('rf').onclick=refresh;
-refresh();setInterval(refresh,60000);loadOutlook();setInterval(loadOutlook,600000);setInterval(loadFlights,300000);
+refresh();setInterval(refresh,60000);loadOutlook();setInterval(loadOutlook,600000);
 </script>
 </body>
 </html>
