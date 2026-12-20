@@ -99,7 +99,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 </div>
 <div id="v-set" hidden>
 <div class="lbl" style="margin-top:26px">Live flight data key (AeroDataBox)</div>
-<div id="kbox"><div class="two"><input class="in" id="kin" type="password" autocomplete="off" placeholder="Paste AeroDataBox key" style="margin:0"><button class="chip on" id="ksave" style="background:#2b4fff;color:#fff">Save key</button></div></div>
+<div id="kbox"><div class="two"><input class="in" id="kin" type="text" name="adb-api-key" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-1p-ignore data-lpignore="true" placeholder="Paste AeroDataBox key" style="margin:0;-webkit-text-security:disc"><button class="chip on" id="ksave" style="background:#2b4fff;color:#fff">Save key</button></div></div>
 <div class="note" id="kst" style="margin-top:10px"></div>
 <div class="note" style="margin-top:10px">You only do this once. The key is kept on this phone only.</div>
 <div class="lbl" style="margin-top:26px">Current trip</div>
@@ -109,7 +109,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div id="tip" hidden></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='v3.11 · Dec 20, 2026';
+const VERSION='v3.12 · Dec 20, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -301,7 +301,7 @@ function units(add){const m=new Date().toISOString().slice(0,7);let u=ld('units'
 async function adb(path,q){if(!akey())throw new Error('nokey');if(units()+2>CAP)throw new Error('cap');
   const go=()=>fetch(ADB+path+(q?'?'+new URLSearchParams(q):''),{headers:{'x-api-market-key':akey()}});const gap=1300-(Date.now()-(adb.last||0));if(gap>0)await new Promise(z=>setTimeout(z,gap));let r=await go();adb.last=Date.now();if(r.status===429){await new Promise(z=>setTimeout(z,2500));r=await go();adb.last=Date.now()}if(r.ok||r.status===204)units(2);
   if(r.status===204||r.status===404)return [];if(!r.ok){let why='';try{const t=await r.text();try{const j=JSON.parse(t);why=j.message||j.error||j.detail||t}catch(e){why=t}}catch(e){}throw new Error('http'+r.status+'|'+String(why).replace(/[<>]/g,'').slice(0,160))}const t=await r.text();return t.trim()?JSON.parse(t):[]}
-const emsg=e=>{const full=String(e&&e.message||e),m=full.split('|')[0],why=full.split('|').slice(1).join('|').trim();return m==='nokey'?'Live data is off. Add your key further down this page.':m==='cap'?'Monthly lookup limit reached.':/^http40[13]$/.test(m)?'AeroDataBox did not accept the key. Check it and save it again.':m==='http429'?'AeroDataBox says the limit is reached. Wait a minute and tap Search again.':/^http/.test(m)?'AeroDataBox error '+m.slice(4)+(why?': '+why:'')+'.':'Could not reach AeroDataBox from this device.'};
+const emsg=e=>{const full=String(e&&e.message||e),m=full.split('|')[0],why=full.split('|').slice(1).join('|').trim();if(/invalid x-api-market-key|x-magicapi-key/i.test(why)||/^http40[13]$/.test(m))return 'AeroDataBox did not accept the saved key. Open Settings \u2699, paste the key from your API.Market account again and tap Save key.';return m==='nokey'?'Live data is off. Add your key further down this page.':m==='cap'?'Monthly lookup limit reached.':/^http40[13]$/.test(m)?'AeroDataBox did not accept the key. Check it and save it again.':m==='http429'?'AeroDataBox says the limit is reached. Wait a minute and tap Search again.':/^http/.test(m)?'AeroDataBox error '+m.slice(4)+(why?': '+why:'')+'.':'Could not reach AeroDataBox from this device.'};
 const iso=t=>{let u=t&&t.utc;if(!u)return null;u=u.trim().replace(' ','T');if(/T\d\d:\d\dZ$/.test(u))u=u.slice(0,-1)+':00Z';return u};
 function slimA(f){const dep=f.departure||{},arr=f.arrival||{},st=(f.status||'').replace(/ /g,'');
   const out_s=iso(dep.scheduledTime),in_s=iso(arr.scheduledTime),out_r=iso(dep.runwayTime)||iso(dep.revisedTime),in_r=iso(arr.runwayTime)||iso(arr.revisedTime);
@@ -340,7 +340,7 @@ async function fetchRoute(o,d,date){const k=o+'-'+d+'_'+date;
     fl2.sort((p,q)=>(p.out_s||'')<(q.out_s||'')?-1:1);rdata.routes[k]={flights:fl2,checked:stamp()}}
   catch(e){rdata.routes[k]={error:emsg(e),checked:stamp()}}
   const keep=ymd(-1);Object.keys(rdata.routes).forEach(x=>{if(x.split('_')[1]<keep)delete rdata.routes[x]});sv('rcache',rdata.routes)}
-function keyUi(){const st=$('kst');if(!st)return;st.textContent=akey()?('Key saved \u2713 \u00b7 '+units()+' of '+CAP+' lookup units used this month. Paste a new key above to replace it.'):'No key saved yet.';
+function keyUi(){const st=$('kst');if(!st)return;st.textContent=akey()?('Key saved \u2713 (ends in \u2026'+akey().slice(-4)+', '+akey().length+' characters) \u00b7 '+units()+' of '+CAP+' lookup units used this month. Paste a new key above to replace it.'):'No key saved yet.';
   $('khint').innerHTML=akey()?'':'Live data is off. Add your key in Settings \u2699.'}
 document.addEventListener('click',e=>{if(e.target.id==='gotr'){e.preventDefault();document.querySelector('.seg [data-v=tr]').click()}if(e.target.closest('#kgo')){e.preventDefault();document.querySelector('.seg [data-v=set]').click()}});
 const isT=(c,n,date)=>saved.some(x=>x.c===c&&x.n===n&&x.date===date);
@@ -387,7 +387,7 @@ $('clr').onclick=()=>{const b=$('clr');if(!b.dataset.arm){b.dataset.arm='1';b.te
   sv('flights',saved);sv('marks',marks);sv('fcache',{});sv('rcache',{});sv('sel',sel);
   $('fn').value='';$('fo').value='';$('fd').value='';$('res').innerHTML='';$('trsub').textContent='Flights you are tracking';
   fl();render();keyUi();b.textContent='Cleared \u2713';b.style.background='#1f7a3a';b.style.color='#fff';setTimeout(()=>{b.textContent='Clear current trip';b.style.background='#22305a';b.style.color='#dfe7ff'},2000)};
-$('ksave').onclick=()=>{const v=$('kin').value.trim(),b=$('ksave');if(!v){$('kst').textContent='Paste the key in the box first, then tap Save key.';$('kin').focus();return}let okk=true;try{localStorage.setItem('adbkey',v)}catch(e){okk=false}$('kin').value='';$('kin').placeholder=okk?'Key saved \u2713 (paste a new one to replace it)':'Paste AeroDataBox key';b.textContent=okk?'Saved \u2713':'Save key';b.style.background=okk?'#1f7a3a':'#2b4fff';setTimeout(()=>{b.textContent='Save key';b.style.background='#2b4fff'},2500);keyUi();if(!okk)$('kst').textContent='This browser blocked saving. Turn off Private Browsing and try again.';loadFlights(true)};
+$('ksave').onclick=()=>{const v=$('kin').value.replace(/\s+/g,''),b=$('ksave');if(!v){$('kst').textContent='Paste the key in the box first, then tap Save key.';$('kin').focus();return}let okk=true;try{localStorage.setItem('adbkey',v)}catch(e){okk=false}$('kin').value='';$('kin').placeholder=okk?'Key saved \u2713 (paste a new one to replace it)':'Paste AeroDataBox key';b.textContent=okk?'Saved \u2713':'Save key';b.style.background=okk?'#1f7a3a':'#2b4fff';setTimeout(()=>{b.textContent='Save key';b.style.background='#2b4fff'},2500);keyUi();if(!okk)$('kst').textContent='This browser blocked saving. Turn off Private Browsing and try again.';loadFlights(true)};
 if(akey())$('kin').placeholder='Key saved \u2713 (paste a new one to replace it)';
 $('ver').textContent='Travel Status '+VERSION;
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
