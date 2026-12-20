@@ -110,7 +110,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div id="tip" hidden></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='v4.5 · Dec 20, 2026';
+const VERSION='v4.6 · Dec 20, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -325,7 +325,7 @@ function slimA(f){const dep=f.departure||{},arr=f.arrival||{},st=(f.status||'').
   return {ident:(f.number||'').replace(/ /g,''),status:f.status,cancelled:/^Cancel/.test(st),diverted:st==='Diverted',
     from:(dep.airport||{}).iata,to:(arr.airport||{}).iata,out_s,out_e:gone?null:rv,out_a:gone?(out_r||out_s):null,
     in_s,in_e:st==='Arrived'?null:iso(arr.revisedTime),in_a:st==='Arrived'?(in_r||in_s):null,
-    fll:((dep.airport||{}).location?[dep.airport.location.lat,dep.airport.location.lon]:null),tll:((arr.airport||{}).location?[arr.airport.location.lat,arr.airport.location.lon]:null),gate_o:dep.gate,gate_d:arr.gate,term_o:dep.terminal,term_d:arr.terminal,dep_delay:delay,reg:ac.reg,type:ac.model}}
+    fll:((dep.airport||{}).location?[dep.airport.location.lat,dep.airport.location.lon]:null),tll:((arr.airport||{}).location?[arr.airport.location.lat,arr.airport.location.lon]:null),gate_o:dep.gate,gate_d:arr.gate,term_o:dep.terminal,term_d:arr.terminal,dep_delay:delay,reg:ac.reg,hex:ac.modeS,type:ac.model}}
 const stamp=()=>new Date().toISOString();
 // ---- weather at origin and destination (Open-Meteo, free, no key)
 const APLL={ATL:[33.64,-84.43],AUS:[30.19,-97.67],BNA:[36.12,-86.68],BOS:[42.36,-71.01],BWI:[39.18,-76.67],CLE:[41.41,-81.85],CLT:[35.21,-80.94],CMH:[40.0,-82.89],CVG:[39.05,-84.66],DAL:[32.85,-96.85],DCA:[38.85,-77.04],DEN:[39.86,-104.67],DFW:[32.9,-97.04],DTW:[42.21,-83.35],EWR:[40.69,-74.17],FLL:[26.07,-80.15],HNL:[21.32,-157.92],HOU:[29.65,-95.28],IAD:[38.95,-77.46],IAH:[29.98,-95.34],IND:[39.72,-86.29],JFK:[40.64,-73.78],LAS:[36.08,-115.15],LAX:[33.94,-118.41],LGA:[40.78,-73.87],MCI:[39.3,-94.71],MCO:[28.43,-81.31],MDW:[41.79,-87.75],MEM:[35.04,-89.98],MIA:[25.79,-80.29],MKE:[42.95,-87.9],MSP:[44.88,-93.22],MSY:[29.99,-90.26],OAK:[37.72,-122.22],ORD:[41.98,-87.9],PBI:[26.68,-80.1],PDX:[45.59,-122.6],PHL:[39.87,-75.24],PHX:[33.43,-112.01],PIT:[40.49,-80.23],RDU:[35.88,-78.79],RSW:[26.54,-81.76],SAN:[32.73,-117.19],SAT:[29.53,-98.47],SEA:[47.45,-122.31],SFO:[37.62,-122.38],SJC:[37.36,-121.93],SLC:[40.79,-111.98],SMF:[38.7,-121.59],SNA:[33.68,-117.87],STL:[38.75,-90.37],TPA:[27.98,-82.53],ASE:[39.22,-106.87],BTV:[44.47,-73.15],SYR:[43.11,-76.11],GSO:[36.1,-79.94],ILM:[34.27,-77.9],AVL:[35.44,-82.54],CHS:[32.9,-80.04],SAV:[32.13,-81.2],JAX:[30.49,-81.69],RIC:[37.51,-77.32],ORF:[36.89,-76.2],BUF:[42.94,-78.73],ALB:[42.75,-73.8],BDL:[41.94,-72.68],PVD:[41.72,-71.43],OMA:[41.3,-95.89],ABQ:[35.04,-106.61],TUS:[32.12,-110.94],BOI:[43.56,-116.22],ANC:[61.17,-150.0],OGG:[20.9,-156.43]};
@@ -377,13 +377,14 @@ async function fetchFlight(x,force){const k=x.c+x.n+'_'+x.date,prev=fdata.flight
     let legs=all.filter(l=>(!x.o||l.from===x.o)&&(!x.d||l.to===x.d));if(!legs.length)legs=all;
     legs.sort((p,q)=>p.out_s<q.out_s?-1:1);legs=legs.slice(0,3);
     legs.forEach(l=>{const o=((prev&&prev.legs)||[]).find(p=>p.from===l.from&&p.to===l.to);if(o){l.chain=o.chain;l.guess=o.guess;l.guessAt=o.guessAt;if(!l.reg)l.reg=o.reg}});
-    fdata.flights[k]={legs,checked:stamp()};for(const l of legs)await guessInbound(x,l)}
+    fdata.flights[k]={legs,checked:stamp()};for(const l of legs){await guessInbound(x,l);await refreshInbound(x,l)}}
   catch(e){fdata.flights[k]=prev&&prev.legs?Object.assign({},prev,{warn:emsg(e)}):{error:emsg(e),checked:stamp()}}
   sv('fcache',fdata.flights)}
 // ---- likely inbound plane (estimate) from the arrivals board at the origin
 async function guessInbound(x,l){
   if(l.out_a||l.cancelled||(l.chain&&l.chain.length)||!l.from||!l.out_s)return;
   const dep=Date.parse(l.out_e||l.out_s),mins=(dep-Date.now())/6e4;if(mins>540||mins<-30)return;
+  if(l.guess&&l.guess.in_a)return;
   if(l.guessAt&&Date.now()-Date.parse(l.guessAt)<90*6e4)return;
   try{const data=await adb(`/flights/airports/iata/${l.from}`,{offsetMinutes:'-120',durationMinutes:'720',direction:'Arrival',withLeg:'true',withCancelled:'false',withCodeshared:'false',withCargo:'false',withPrivate:'false'});
     const rows=((data&&data.arrivals)||[]).map(a=>{let dp=a.departure,ar=a.arrival;const mv=a.movement;if(!ar&&mv){ar=Object.assign({},mv);delete ar.airport;dp={airport:mv.airport}}
@@ -394,23 +395,39 @@ async function guessInbound(x,l){
     else if(l.type){const m=c.filter(o=>o.y.type&&norm(o.y.type)===norm(l.type));if(m.length)c=m}
     c.sort((p,q)=>Math.abs((dep-p.t)/6e4-55)-Math.abs((dep-q.t)/6e4-55));
     l.guess=c.length?Object.assign({n:c.length,sure:!!(l.reg&&c[0].y.reg&&norm(c[0].y.reg)===norm(l.reg))},c[0].y):null;l.guessAt=stamp()}catch(e){}}
+// once the inbound flight is known, follow that flight by its number so its status stays current
+async function refreshInbound(x,l){const g=l.guess;if(!g||!g.ident||g.in_a||l.out_a||l.cancelled)return;
+  if(g.liveAt&&Date.now()-Date.parse(g.liveAt)<2*6e4)return;
+  try{const data=await adb(`/flights/number/${g.ident}/${x.date}`,{dateLocalRole:'Both'});
+    const c=(Array.isArray(data)?data:[]).map(slimA).filter(y=>y.to===l.from&&y.in_s);if(!c.length)return;
+    const ref=Date.parse(g.in_s||g.in_e)||depT(l);c.sort((p,q)=>Math.abs(Date.parse(p.in_s)-ref)-Math.abs(Date.parse(q.in_s)-ref));
+    const y=c[0];Object.keys(y).forEach(k=>{if(y[k]!=null)g[k]=y[k]});g.liveAt=stamp();
+    const norm=t=>String(t||'').toLowerCase().replace(/[^a-z0-9]/g,'');if(l.reg&&g.reg)g.sure=norm(l.reg)===norm(g.reg)}catch(e){}}
 // ---- live position of the plane (free ADS-B feeds, no key)
 const acc={},acp={};
-function acLoad(reg){reg=reg.replace(/[^A-Za-z0-9]/g,'').toUpperCase();if(!reg||acp[reg])return;const c=acc[reg];if(c&&Date.now()-c.at<2*6e4)return;acp[reg]=1;
+function acLoad(reg,hex){reg=reg.replace(/[^A-Za-z0-9]/g,'').toUpperCase();if(!reg||acp[reg])return;const c=acc[reg];if(c&&Date.now()-c.at<2*6e4)return;acp[reg]=1;
   const urls=[`https://api.adsb.lol/v2/reg/${reg}`,`https://api.airplanes.live/v2/reg/${reg}`,`https://opendata.adsb.fi/api/v2/registration/${reg}`];
   (async()=>{let out={at:Date.now(),err:1};for(const u of urls){try{const r=await fetch(u);if(!r.ok)continue;const j=await r.json();const a=(j.ac||j.aircraft||[])[0];out={at:Date.now(),a:a||null};break}catch(e){}}
+    if(out.err&&hex){try{const r=await fetch('https://opensky-network.org/api/states/all?icao24='+String(hex).toLowerCase());if(r.ok){const j=await r.json(),v=(j.states||[])[0];
+      out={at:Date.now(),a:v?{lat:v[6],lon:v[5],alt_baro:v[8]?'ground':Math.round((v[7]||0)*3.281),gs:(v[9]||0)*1.944,flight:v[1]}:null}}}catch(e){}}
     acc[reg]=out;delete acp[reg];fl();showRes()})()}
 const miles=(a,b)=>{const R=3959,p=Math.PI/180,x=Math.sin((b[0]-a[0])*p/2)**2+Math.cos(a[0]*p)*Math.cos(b[0]*p)*Math.sin((b[1]-a[1])*p/2)**2;return 2*R*Math.asin(Math.sqrt(x))};
-function acLine(reg,l){const k=reg.replace(/[^A-Za-z0-9]/g,'').toUpperCase(),c=acc[k];if(!c){acLoad(reg);return 'Plane now: checking\u2026'}if(Date.now()-c.at>2*6e4)acLoad(reg);
-  if(c.err)return 'Plane now: position not available right now.';if(!c.a||c.a.lat==null)return 'Plane now: not visible on trackers (often means parked).';
+function acLine(reg,l,hex){const k=reg.replace(/[^A-Za-z0-9]/g,'').toUpperCase(),c=acc[k];if(!c){acLoad(reg,hex);return 'Plane now: checking\u2026'}if(Date.now()-c.at>2*6e4)acLoad(reg,hex);
+  if(c.err)return '';if(!c.a||c.a.lat==null)return 'Plane now: not visible on trackers (often means parked).';
   const a=c.a,pos=[a.lat,a.lon],org=l.fll||APLL[l.from],gnd=a.alt_baro==='ground'||(+a.gs<40&&(+a.alt_baro||0)<3000);
   let near=null,nd=1e9;Object.keys(APLL).forEach(q=>{const d=miles(pos,APLL[q]);if(d<nd){nd=d;near=q}});
   const dist=org?Math.round(miles(pos,org)):null,fl2=(a.flight||'').trim();
   if(gnd)return `Plane now: <span style="color:#dfe7ff">on the ground${nd<6?' at '+near:''}</span>${dist!=null&&!(nd<6&&near===l.from)?' \u00b7 '+dist+' mi from '+l.from:''}${nd<6&&near===l.from?' \u00b7 <span style="color:#4ade80">already at '+l.from+'</span>':''}`;
   return `Plane now: <span style="color:#dfe7ff">in the air${fl2?' as '+fl2:''}</span> \u00b7 ${Math.round((+a.alt_baro||0)/100)*100} ft${dist!=null?' \u00b7 '+dist+' mi from '+l.from:''}`}
-function inbRows(l){if(l.out_a||l.cancelled)return '';const g=l.guess,reg=l.reg||(g&&g.reg);let h='';
-  if(g&&!(l.chain&&l.chain.length))h+=`<b>${g.sure?'Plane is coming from':'Likely inbound plane (estimate)'}</b><br>${g.ident} ${g.from||'?'}\u2192${g.to||l.from} \u00b7 ${g.in_a?'landed '+tm(g.in_a):'lands '+tm(g.in_e||g.in_s)}${g.out_a||g.in_a?'':' \u00b7 not departed yet'}${g.dep_delay>=900?' \u00b7 <span style="color:#fbbf24">running '+Math.round(g.dep_delay/60)+' min late</span>':''}<br>`;
-  if(reg)h+=acLine(reg,l);
+function inbRows(l){if(l.out_a||l.cancelled)return '';const g=l.guess,reg=l.reg||(g&&g.reg),hex=l.hex||(g&&g.hex);let h='';
+  if(g&&!(l.chain&&l.chain.length)){const due=Date.parse(g.in_e||g.in_s),late=g.dep_delay>=900?' \u00b7 <span style="color:#fbbf24">'+Math.round(g.dep_delay/60)+' min late</span>':'';
+    const gate=[g.term_d&&'Terminal '+g.term_d,g.gate_d&&'Gate '+g.gate_d].filter(Boolean).join(', ');let st;
+    if(g.in_a)st=`<span style="color:#4ade80">landed ${tm(g.in_a)}</span>${gate?' \u00b7 '+gate:''} \u00b7 the plane is at ${l.from}`;
+    else if(g.out_a)st=`<span style="color:#dfe7ff">in the air</span> \u00b7 lands ${tm(g.in_e||g.in_s)}${gate?' \u00b7 '+gate:''}${late}`;
+    else if(due&&Date.now()>due+5*6e4)st=`was due ${tm(g.in_e||g.in_s)} \u00b7 <span style="color:#fbbf24">no live update, tap Refresh</span>`;
+    else st=`lands ${tm(g.in_e||g.in_s)} \u00b7 not departed yet${late}`;
+    h+=`<b>${g.sure?'Plane is coming from':'Likely inbound plane (estimate)'}</b><br>${g.ident} ${g.from||'?'}\u2192${g.to||l.from} \u00b7 ${st}<br>`}
+  if(reg&&!(g&&g.in_a))h+=acLine(reg,l,hex);
   return h?`<div class="inb">${h}</div>`:''}
 async function fetchChain(k,i){const e=fdata.flights[k],l=e&&e.legs&&e.legs[i];if(!l||!l.reg)return;
   try{const data=await adb(`/flights/reg/${l.reg.replace(/ /g,'')}/${k.split('_')[1]}`,{dateLocalRole:'Both'});
