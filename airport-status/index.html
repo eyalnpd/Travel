@@ -110,7 +110,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div id="tip" hidden></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='v4.1 · Dec 20, 2026';
+const VERSION='v4.2 · Dec 20, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -186,7 +186,7 @@ function tipFor(el){
   const k=el.dataset.tipk;if(!k)return '';
   const vis=items.filter(i=>!hidden.includes(i.code)&&(k==='all'||i.kind===k)).sort((x,y)=>x.code.localeCompare(y.code));
   return vis.length?tipLines(vis.slice(0,12))+(vis.length>12?`<div class="r">+${vis.length-12} more</div>`:''):'None right now.'}
-document.addEventListener('mouseover',e=>{const el=e.target.closest('#segair,[data-tipk]');const t=$('tip');if(!el){t.hidden=true;return}
+document.addEventListener('mouseover',e=>{const el=e.target.closest('[data-tipk]');const t=$('tip');if(!el){t.hidden=true;return}
   const h=tipFor(el);if(!h){t.hidden=true;return}t.innerHTML=h;t.hidden=false;const r=el.getBoundingClientRect();
   t.style.top=(r.bottom+8)+'px';t.style.left=Math.max(8,Math.min(r.left,window.innerWidth-t.offsetWidth-8))+'px'});
 document.addEventListener('mouseleave',()=>{$('tip').hidden=true});window.addEventListener('scroll',()=>{$('tip').hidden=true},{passive:true});
