@@ -100,10 +100,13 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div id="kbox"><div class="two"><input class="in" id="kin" type="password" autocomplete="off" placeholder="Paste AeroDataBox key" style="margin:0"><button class="chip on" id="ksave" style="background:#2b4fff;color:#fff">Save key</button></div></div>
 <div class="note" id="kst" style="margin-top:10px"></div>
 <div class="note" style="margin-top:10px">You only do this once. The key is kept on this phone only.</div>
+<div class="lbl" style="margin-top:26px">Current trip</div>
+<button class="go" id="clr" style="background:#22305a;color:#dfe7ff">Clear current trip</button>
+<div class="note" id="clrn" style="margin-top:8px">Removes tracked flights, starred airports and the last search. Your key, your airport and hidden airports stay.</div>
 </div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='v3.6 · Dec 20, 2026';
+const VERSION='v3.7 · Dec 20, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -360,6 +363,11 @@ function detail(c,n,date,o,d){
 chips=DEF.concat(chips.filter(c=>!DEF.includes(c)));sv('chips',chips);
 fl();loadFlights();$('frf').onclick=()=>loadFlights(true);keyUi();
 document.querySelector('.seg [data-v='+(saved.length?'tr':'fl')+']').click();
+$('clr').onclick=()=>{const b=$('clr');if(!b.dataset.arm){b.dataset.arm='1';b.textContent='Tap again to clear';b.style.background='#c4271f';b.style.color='#fff';setTimeout(()=>{delete b.dataset.arm;b.textContent='Clear current trip';b.style.background='#22305a';b.style.color='#dfe7ff'},4000);return}
+  delete b.dataset.arm;saved=[];marks=[];fdata.flights={};rdata.routes={};rsel=null;lastq=null;sel='UA';day=0;
+  sv('flights',saved);sv('marks',marks);sv('fcache',{});sv('rcache',{});sv('sel',sel);
+  $('fn').value='';$('fo').value='';$('fd').value='';$('res').innerHTML='';$('trsub').textContent='Flights you are tracking';
+  fl();render();keyUi();b.textContent='Cleared \u2713';b.style.background='#1f7a3a';b.style.color='#fff';setTimeout(()=>{b.textContent='Clear current trip';b.style.background='#22305a';b.style.color='#dfe7ff'},2000)};
 $('ksave').onclick=()=>{const v=$('kin').value.trim(),b=$('ksave');if(!v){$('kst').textContent='Paste the key in the box first, then tap Save key.';$('kin').focus();return}let okk=true;try{localStorage.setItem('adbkey',v)}catch(e){okk=false}$('kin').value='';$('kin').placeholder=okk?'Key saved \u2713 (paste a new one to replace it)':'Paste AeroDataBox key';b.textContent=okk?'Saved \u2713':'Save key';b.style.background=okk?'#1f7a3a':'#2b4fff';setTimeout(()=>{b.textContent='Save key';b.style.background='#2b4fff'},2500);keyUi();if(!okk)$('kst').textContent='This browser blocked saving. Turn off Private Browsing and try again.';loadFlights(true)};
 if(akey())$('kin').placeholder='Key saved \u2713 (paste a new one to replace it)';
 $('ver').textContent='Travel Status '+VERSION;
