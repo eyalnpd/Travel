@@ -90,12 +90,12 @@ body{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh;paddi
 </div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='v2.2 · Dec 19, 2026';
+const VERSION='v2.3 · Dec 19, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
-const KIND={stop:{t:'Ground stop',bg:'#c4271f',fg:'#fff'},gdp:{t:'Ground delay',bg:'#b85c00',fg:'#fff'},delay:{t:'Delay',bg:'#f5b301',fg:'#1a1300'},closure:{t:'Closure',bg:'#8f3fd6',fg:'#fff'}};
-const TABS=[['all','All'],['stop','Ground stop'],['gdp','Ground delay'],['delay','Delays'],['closure','Closures']];
+const KIND={stop:{t:'Ground stop',bg:'#c4271f',fg:'#fff'},gdp:{t:'Ground delay',bg:'#b85c00',fg:'#fff'},delay:{t:'Delay',bg:'#f5b301',fg:'#1a1300'},closure:{t:'Closure',bg:'#8f3fd6',fg:'#fff'},deice:{t:'Deicing',bg:'#2b6cb0',fg:'#fff'}};
+const TABS=[['all','All'],['stop','Ground stop'],['gdp','Ground delay'],['delay','Delays'],['deice','Deicing'],['closure','Closures']];
 const ld=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
 const sv=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 let asOf='',hidden=ld('hidden',['TEB']),mine=ld('mine','RDU'),tab='all',items=[],ok=false;
@@ -120,7 +120,29 @@ function parse(xml){
   });
   return out;
 }
+const tf=s=>{const d=new Date(s);return isNaN(d)?'':d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})};
+function parseEv(arr){
+  const out=[];let latest=0;
+  const rs=o=>(o.reason||o.simpleText||o.text||'').replace(/^[A-Z ]+\/\s*/,'').trim();
+  const J=(...p)=>p.filter(Boolean).join(' · ');
+  const mx=o=>{const t=Date.parse(o&&(o.updateTime||o.updatedAt));if(t>latest)latest=t};
+  arr.forEach(a=>{const code=a.airportId;if(!code)return;
+    ['groundStop','groundDelay','arrivalDelay','departureDelay','airportClosure','deicing'].forEach(k=>{const o=a[k];if(!o)return;mx(o);
+      if(k==='groundStop')out.push({code,kind:'stop',d:J(rs(o),(o.endTime||o.expTime)&&'until '+(tf(o.endTime||o.expTime)||(o.endTime||o.expTime)))});
+      else if(k==='groundDelay')out.push({code,kind:'gdp',d:J(rs(o),(o.averageDelay||o.avg)&&'avg '+(o.averageDelay||o.avg)+(/^\d+$/.test(''+(o.averageDelay||o.avg))?' min':''))});
+      else if(k==='arrivalDelay'||k==='departureDelay'){const ad=o.arrivalDeparture||{};
+        out.push({code,kind:'delay',d:J((ad.type||(k==='arrivalDelay'?'Arrival':'Departure'))+(o.averageDelay?' +'+o.averageDelay+' min':''),rs(o),o.updateTime&&'updated '+tf(o.updateTime))})}
+      else if(k==='airportClosure'){if(NONCOM.test(JSON.stringify(o)))return;out.push({code,kind:'closure',d:rs(o)})}
+      else out.push({code,kind:'deice',d:'Started '+(tf(o.eventTime)||'')})});
+  });
+  return {out,asOf:latest?tf(latest):''};
+}
 async function get(){
+  try{const r=await fetch('events.json?t='+Date.now(),{cache:'no-store'});
+    if(r.ok){const j=await r.json();if(Array.isArray(j))return {ev:j}}}catch(e){}
+  return {xml:await getXml()};
+}
+async function getXml(){
   for(const u of ['faa.xml?t='+Date.now(),FAA,'https://api.allorigins.win/raw?url='+encodeURIComponent(FAA)]){
     try{const r=await fetch(u,{cache:'no-store'});if(!r.ok)continue;
       const x=new DOMParser().parseFromString(await r.text(),'text/xml');
@@ -140,9 +162,10 @@ function render(){
   else{p.textContent='Normal';p.style.background='#1f7a3a';p.style.color='#fff'}
   let h='';
   if(tab==='all'){
-    const a=vis.filter(i=>i.kind!=='closure'),c=vis.filter(i=>i.kind==='closure');
-    const ab=(x,y)=>x.code.localeCompare(y.code);a.sort(ab);c.sort(ab);
+    const a=vis.filter(i=>i.kind!=='closure'&&i.kind!=='deice'),c=vis.filter(i=>i.kind==='closure'),dz=vis.filter(i=>i.kind==='deice');
+    const ab=(x,y)=>x.code.localeCompare(y.code);a.sort(ab);c.sort(ab);dz.sort(ab);
     if(a.length)h+='<div class="lbl">Delays</div>'+a.map(row).join('');
+    if(dz.length)h+='<div class="lbl">Deicing</div>'+dz.map(row).join('');
     if(c.length)h+='<div class="lbl">Closures</div>'+c.map(row).join('');
     if(!h)h=ok?'<div class="empty">All commercial airports normal</div>':'<div class="empty">Couldn\'t load FAA data. Tap Refresh.</div>';
   }else{h=vis.filter(i=>i.kind===tab).sort((x,y)=>x.code.localeCompare(y.code)).map(row).join('')||'<div class="empty">None right now</div>'}
@@ -151,7 +174,7 @@ function render(){
 }
 async function refresh(){
   const t0=Date.now();$('rf').classList.add('spin');$('rft').textContent='Updating…';$('list').classList.add('load');$('sub').textContent='Refreshing FAA data…';
-  try{const x=await get();items=parse(x);ok=true;const u=new Date(txt(x,'Update_Time'));asOf=isNaN(u)?'':u.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}catch(e){ok=false}
+  try{const g=await get();if(g.ev){const r=parseEv(g.ev);items=r.out;asOf=r.asOf}else{items=parse(g.xml);const u=new Date(txt(g.xml,'Update_Time'));asOf=isNaN(u)?'':u.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}ok=true}catch(e){ok=false}
   const now=new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});$('sub').textContent=ok?('Updated '+now+(asOf?' · FAA data '+asOf:'')):('Couldn\'t reach FAA · tried '+now);await new Promise(r=>setTimeout(r,Math.max(0,800-(Date.now()-t0))));$('rf').classList.remove('spin');$('rft').textContent='Refresh';$('list').classList.remove('load');render();
 }
 document.addEventListener('click',e=>{
