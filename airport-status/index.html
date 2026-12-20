@@ -110,7 +110,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div id="tip" hidden></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='v4.6 · Dec 20, 2026';
+const VERSION='v4.7 · Dec 20, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -412,21 +412,21 @@ function acLoad(reg,hex){reg=reg.replace(/[^A-Za-z0-9]/g,'').toUpperCase();if(!r
       out={at:Date.now(),a:v?{lat:v[6],lon:v[5],alt_baro:v[8]?'ground':Math.round((v[7]||0)*3.281),gs:(v[9]||0)*1.944,flight:v[1]}:null}}}catch(e){}}
     acc[reg]=out;delete acp[reg];fl();showRes()})()}
 const miles=(a,b)=>{const R=3959,p=Math.PI/180,x=Math.sin((b[0]-a[0])*p/2)**2+Math.cos(a[0]*p)*Math.cos(b[0]*p)*Math.sin((b[1]-a[1])*p/2)**2;return 2*R*Math.asin(Math.sqrt(x))};
-function acLine(reg,l,hex){const k=reg.replace(/[^A-Za-z0-9]/g,'').toUpperCase(),c=acc[k];if(!c){acLoad(reg,hex);return 'Plane now: checking\u2026'}if(Date.now()-c.at>2*6e4)acLoad(reg,hex);
-  if(c.err)return '';if(!c.a||c.a.lat==null)return 'Plane now: not visible on trackers (often means parked).';
+function acLine(reg,l,hex){const k=reg.replace(/[^A-Za-z0-9]/g,'').toUpperCase(),c=acc[k];if(!c){acLoad(reg,hex);return 'Now: checking\u2026'}if(Date.now()-c.at>2*6e4)acLoad(reg,hex);
+  if(c.err)return '';if(!c.a||c.a.lat==null)return 'Now: not on trackers (usually parked)';
   const a=c.a,pos=[a.lat,a.lon],org=l.fll||APLL[l.from],gnd=a.alt_baro==='ground'||(+a.gs<40&&(+a.alt_baro||0)<3000);
   let near=null,nd=1e9;Object.keys(APLL).forEach(q=>{const d=miles(pos,APLL[q]);if(d<nd){nd=d;near=q}});
-  const dist=org?Math.round(miles(pos,org)):null,fl2=(a.flight||'').trim();
-  if(gnd)return `Plane now: <span style="color:#dfe7ff">on the ground${nd<6?' at '+near:''}</span>${dist!=null&&!(nd<6&&near===l.from)?' \u00b7 '+dist+' mi from '+l.from:''}${nd<6&&near===l.from?' \u00b7 <span style="color:#4ade80">already at '+l.from+'</span>':''}`;
-  return `Plane now: <span style="color:#dfe7ff">in the air${fl2?' as '+fl2:''}</span> \u00b7 ${Math.round((+a.alt_baro||0)/100)*100} ft${dist!=null?' \u00b7 '+dist+' mi from '+l.from:''}`}
-function inbRows(l){if(l.out_a||l.cancelled)return '';const g=l.guess,reg=l.reg||(g&&g.reg),hex=l.hex||(g&&g.hex);let h='';
-  if(g&&!(l.chain&&l.chain.length)){const due=Date.parse(g.in_e||g.in_s),late=g.dep_delay>=900?' \u00b7 <span style="color:#fbbf24">'+Math.round(g.dep_delay/60)+' min late</span>':'';
-    const gate=[g.term_d&&'Terminal '+g.term_d,g.gate_d&&'Gate '+g.gate_d].filter(Boolean).join(', ');let st;
-    if(g.in_a)st=`<span style="color:#4ade80">landed ${tm(g.in_a)}</span>${gate?' \u00b7 '+gate:''} \u00b7 the plane is at ${l.from}`;
-    else if(g.out_a)st=`<span style="color:#dfe7ff">in the air</span> \u00b7 lands ${tm(g.in_e||g.in_s)}${gate?' \u00b7 '+gate:''}${late}`;
-    else if(due&&Date.now()>due+5*6e4)st=`was due ${tm(g.in_e||g.in_s)} \u00b7 <span style="color:#fbbf24">no live update, tap Refresh</span>`;
-    else st=`lands ${tm(g.in_e||g.in_s)} \u00b7 not departed yet${late}`;
-    h+=`<b>${g.sure?'Plane is coming from':'Likely inbound plane (estimate)'}</b><br>${g.ident} ${g.from||'?'}\u2192${g.to||l.from} \u00b7 ${st}<br>`}
+  const dist=org?Math.round(miles(pos,org)):null,W=t=>`<span style="color:#dfe7ff">${t}</span>`;
+  if(gnd)return nd<6&&near===l.from?'Now: <span style="color:#4ade80">at '+l.from+'</span>':'Now: '+W('on the ground'+(nd<6?' at '+near:''))+(dist!=null?' \u00b7 '+dist+' mi away':'');
+  return 'Now: '+W(dist!=null?dist+' mi from '+l.from:'in the air')+' \u00b7 '+(Math.round((+a.alt_baro||0)/1000)*1000).toLocaleString()+' ft'}
+function inbRows(l){if(l.out_a||l.cancelled)return '';const g=l.guess,reg=l.reg||(g&&g.reg),hex=l.hex||(g&&g.hex);let h='';const W=t=>`<span style="color:#dfe7ff">${t}</span>`;
+  if(g&&!(l.chain&&l.chain.length)){const due=Date.parse(g.in_e||g.in_s),lm=g.dep_delay>=900?Math.round(g.dep_delay/60):0,late=lm?` <span style="color:#fbbf24">(${lm} min late)</span>`:'';
+    const gate=[g.gate_d&&'Gate '+g.gate_d,g.term_d&&'Terminal '+g.term_d].filter(Boolean).join(', ');let st;
+    if(g.in_a)st=`<span style="color:#4ade80">landed ${tm(g.in_a)}</span>`;
+    else if(g.out_a)st=`${W('in the air')} \u00b7 lands ${tm(g.in_e||g.in_s)}${late}`;
+    else if(due&&Date.now()>due+5*6e4)st=`due ${tm(g.in_e||g.in_s)} \u00b7 <span style="color:#fbbf24">no update, tap Refresh</span>`;
+    else st=`not departed \u00b7 due ${tm(g.in_e||g.in_s)}${late}`;
+    h+=`<b>Inbound plane</b>${g.sure?'':' <span style="font-weight:400">(estimate)</span>'}<br>${W(g.ident.replace(/^([A-Z0-9]{2})(\d)/,'$1 $2'))} from ${g.from||'?'} \u00b7 ${st}${gate?'<br>'+(g.in_a?'At ':'Arrives ')+gate:''}<br>`}
   if(reg&&!(g&&g.in_a))h+=acLine(reg,l,hex);
   return h?`<div class="inb">${h}</div>`:''}
 async function fetchChain(k,i){const e=fdata.flights[k],l=e&&e.legs&&e.legs[i];if(!l||!l.reg)return;
