@@ -91,7 +91,7 @@ body{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh;paddi
 </div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='v2.5 · Dec 20, 2026';
+const VERSION='v2.6 · Dec 20, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -243,9 +243,9 @@ document.addEventListener('click',e=>{
 });
 $('more').onchange=e=>{if(e.target.value){chips.push(e.target.value);sel=e.target.value;sv('chips',chips);sv('sel',sel);e.target.hidden=true;fl()}};
 $('d0').onclick=()=>{day=0;fl()};$('d1').onclick=()=>{day=1;fl()};
-$('look').onclick=()=>{const n=$('fn').value.replace(/\D/g,''),o=$('fo').value.trim().toUpperCase().slice(0,3),dd=$('fd').value.trim().toUpperCase().slice(0,3);if(!n){$('fn').focus();return}
+$('look').onclick=()=>{const n=$('fn').value.replace(/\D/g,''),o=$('fo').value.trim().toUpperCase().slice(0,3),dd=$('fd').value.trim().toUpperCase().slice(0,3);if(!n){$('res').innerHTML='<div class="note" style="color:#ff8a8a">Enter the flight number first (above).</div>';$('fn').scrollIntoView({block:'center'});$('fn').focus();return}
   const date=ymd(day);if(!saved.some(x=>x.c===sel&&x.n===n&&x.date===date))saved.unshift({c:sel,n,o,d:dd,date});sv('flights',saved);
-  $('res').innerHTML=`<div class="row" style="display:block"><div class="c" style="width:auto">${sel} ${n}</div><div class="d">${day?'Tomorrow':'Today'} · ${lab(day)}</div>${detail(sel,n,date,o,dd)}${links(sel,n,o,dd,date)}</div>`;fl()};
+  $('res').innerHTML=`<div class="row" style="display:block"><div class="c" style="width:auto">${sel} ${n}</div><div class="d">${day?'Tomorrow':'Today'} · ${lab(day)}</div>${detail(sel,n,date,o,dd)}${links(sel,n,o,dd,date)}</div>`;fl();$('res').scrollIntoView({block:'nearest',behavior:'smooth'})};
 
 // ---- flight data (flights.json written by the GitHub job)
 const REPO='eyalnpd/Travel';let fdata=null;
