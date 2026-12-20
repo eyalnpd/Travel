@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fetch status for tracked flights from FlightAware AeroAPI and write airport-status/flights.json.
+"""Fetch status for tracked flights from AeroDataBox (API.market) and write airport-status/flights.json.
 Usage: flights.py            refresh tracked flights
        flights.py edit TITLE add/remove a tracked flight from an issue title
 """
@@ -11,8 +11,10 @@ TRACK = os.path.join(APP, 'tracked.json')
 OUT = os.path.join(APP, 'flights.json')
 RQ = os.path.join(APP, 'routes_req.json')
 ROUT = os.path.join(APP, 'routes.json')
-KEY = os.environ.get('FLIGHTAWARE_API_KEY', '')
-BASE = 'https://aeroapi.flightaware.com/aeroapi'
+KEY = os.environ.get('AERODATABOX_API_KEY', '')
+BASE = 'https://prod.api.market/api/v1/aedbx/aerodatabox'
+MAX_UNITS = int(os.environ.get('MAX_UNITS', '380'))   # stop before the plan's unit limit
+units = 0
 CHAIN = int(os.environ.get('CHAIN_DEPTH', '2'))   # earlier flights of the same plane to follow
 MAX_LEGS = 3
 ICAO = {'UA': 'UAL', 'DL': 'DAL', 'AA': 'AAL', 'WN': 'SWA', 'B6': 'JBU', 'AS': 'ASA', 'NK': 'NKS', 'F9': 'FFT',
@@ -39,28 +41,56 @@ def save(path, data):
 
 
 def api(path, params=None):
-    global calls
+    global calls, units
+    if units + 2 > MAX_UNITS:
+        raise RuntimeError('cap')
     url = BASE + path + ('?' + urllib.parse.urlencode(params) if params else '')
-    req = urllib.request.Request(url, headers={'x-apikey': KEY, 'Accept': 'application/json'})
+    req = urllib.request.Request(url, headers={'x-api-market-key': KEY, 'Accept': 'application/json'})
     calls += 1
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return json.load(r)
+    units += 2
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            body = r.read()
+            return json.loads(body) if body.strip() else []
+    except urllib.error.HTTPError as e:
+        if e.code in (204, 404):
+            return []
+        raise
+
+
+def iso(tobj):
+    """AeroDataBox time {'utc': '2026-12-20 20:55Z'} -> '2026-12-20T20:55:00Z'"""
+    u = (tobj or {}).get('utc')
+    if not u:
+        return None
+    u = u.strip().replace(' ', 'T')
+    if u.endswith('Z') and len(u) == 17:
+        u = u[:-1] + ':00Z'
+    return u
 
 
 def slim(f):
-    o, d = f.get('origin') or {}, f.get('destination') or {}
-    g = lambda k: f.get(k) or None
+    dep, arr = f.get('departure') or {}, f.get('arrival') or {}
+    st = (f.get('status') or '').replace(' ', '')
+    out_s, in_s = iso(dep.get('scheduledTime')), iso(arr.get('scheduledTime'))
+    out_r = iso(dep.get('runwayTime')) or iso(dep.get('revisedTime'))
+    in_r = iso(arr.get('runwayTime')) or iso(arr.get('revisedTime'))
+    gone = st in ('Departed', 'EnRoute', 'Approaching', 'Arrived', 'Diverted')
+    delay = None
+    a, b = parse_time(out_s or ''), parse_time(iso(dep.get('revisedTime')) or '')
+    if a and b:
+        delay = int((b - a).total_seconds())
+    ac = f.get('aircraft') or {}
     return {
-        'id': g('fa_flight_id'), 'ident': g('ident_iata') or g('ident'), 'status': g('status'),
-        'cancelled': bool(f.get('cancelled')), 'diverted': bool(f.get('diverted')),
-        'from': o.get('code_iata') or o.get('code'), 'to': d.get('code_iata') or d.get('code'),
-        'out_s': g('scheduled_out'), 'out_e': g('estimated_out'), 'out_a': g('actual_out'),
-        'in_s': g('scheduled_in'), 'in_e': g('estimated_in'), 'in_a': g('actual_in'),
-        'gate_o': g('gate_origin'), 'gate_d': g('gate_destination'),
-        'term_o': g('terminal_origin'), 'term_d': g('terminal_destination'),
-        'dep_delay': f.get('departure_delay'), 'arr_delay': f.get('arrival_delay'),
-        'reg': g('registration'), 'type': g('aircraft_type'), 'progress': f.get('progress_percent'),
-        'inbound': g('inbound_fa_flight_id'), 'operator': g('operator_iata') or g('operator'),
+        'id': None, 'ident': (f.get('number') or '').replace(' ', ''), 'status': f.get('status'),
+        'cancelled': st in ('Canceled', 'CanceledUncertain'), 'diverted': st == 'Diverted',
+        'from': (dep.get('airport') or {}).get('iata'), 'to': (arr.get('airport') or {}).get('iata'),
+        'out_s': out_s, 'out_e': None if gone else iso(dep.get('revisedTime')), 'out_a': (out_r or out_s) if gone else None,
+        'in_s': in_s, 'in_e': None if st == 'Arrived' else iso(arr.get('revisedTime')), 'in_a': (in_r or in_s) if st == 'Arrived' else None,
+        'gate_o': dep.get('gate'), 'gate_d': arr.get('gate'),
+        'term_o': dep.get('terminal'), 'term_d': arr.get('terminal'),
+        'dep_delay': delay, 'arr_delay': None,
+        'reg': ac.get('reg'), 'type': ac.get('model'), 'progress': None, 'inbound': None, 'operator': None,
     }
 
 
@@ -85,36 +115,46 @@ def finished(entry):
     return True
 
 
-def process(t):
-    ident = ICAO.get(t['c'], t['c']) + t['n']
-    day = dt.datetime.strptime(t['date'], '%Y-%m-%d').replace(tzinfo=dt.timezone.utc)
-    start = day + dt.timedelta(hours=5)       # about midnight US Eastern
-    end = start + dt.timedelta(hours=24)
-    fmt = lambda x: x.strftime('%Y-%m-%dT%H:%M:%SZ')
-    data = api('/flights/' + ident, {'start': fmt(start), 'end': fmt(end)})
-    legs = [slim(f) for f in data.get('flights', []) if f.get('scheduled_out')]
-    if t.get('o'):
-        legs = [l for l in legs if l['from'] == t['o']]
-    if t.get('d'):
-        legs = [l for l in legs if l['to'] == t['d']]
+def due(prev):
+    """Spend units only when it matters: every 30 min near the flight, every 6 h before that."""
+    if not prev or prev.get('error') or not prev.get('checked'):
+        return True
+    age = now() - parse_time(prev['checked'])
+    legs = prev.get('legs') or []
+    if not legs:
+        return age > dt.timedelta(hours=3)
+    first = min((parse_time(l.get('out_e') or l.get('out_s') or '') for l in legs if l.get('out_s')), default=None)
+    near = first is not None and now() > first - dt.timedelta(hours=3)
+    return age > (dt.timedelta(minutes=30) if near else dt.timedelta(hours=6))
+
+
+def process(t, prev):
+    data = api('/flights/number/%s%s/%s' % (t['c'], t['n'], t['date']), {'dateLocalRole': 'Both'})
+    allf = [slim(f) for f in (data if isinstance(data, list) else []) if not f.get('isCargo')]
+    allf = [l for l in allf if l['out_s']]
+    legs = [l for l in allf if (not t.get('o') or l['from'] == t['o']) and (not t.get('d') or l['to'] == t['d'])] or allf
     legs.sort(key=lambda l: l['out_s'] or '')
     legs = legs[:MAX_LEGS]
+    old = {(l.get('from'), l.get('to')): l for l in ((prev or {}).get('legs') or [])}
     for l in legs:
-        chain, nxt = [], l.get('inbound')
-        for _ in range(CHAIN):
-            if not nxt:
-                break
+        o = old.get((l['from'], l['to'])) or {}
+        l['chain'] = o.get('chain') or []
+        l['chain_checked'] = o.get('chain_checked')
+        if not l['reg']:
+            l['reg'] = o.get('reg')
+        cc = parse_time(l.get('chain_checked') or '')
+        start = parse_time(l['out_s'])
+        soon = start and now() > start - dt.timedelta(hours=6)
+        if l['reg'] and soon and (not cc or now() - cc > dt.timedelta(hours=1)) and not l.get('out_a'):
             try:
-                r = api('/flights/' + nxt)
-                fl = (r.get('flights') or [None])[0]
+                r = api('/flights/reg/%s/%s' % (l['reg'].replace(' ', ''), t['date']), {'dateLocalRole': 'Both'})
+                prior = [slim(x) for x in (r if isinstance(r, list) else [])]
+                prior = [x for x in prior if x['out_s'] and x['out_s'] < l['out_s']]
+                prior.sort(key=lambda x: x['out_s'], reverse=True)
+                l['chain'] = prior[:CHAIN]
+                l['chain_checked'] = now().strftime('%Y-%m-%dT%H:%M:%SZ')
             except Exception:
-                break
-            if not fl:
-                break
-            s = slim(fl)
-            chain.append(s)
-            nxt = s.get('inbound')
-        l['chain'] = chain
+                pass
     return {'legs': legs, 'checked': now().strftime('%Y-%m-%dT%H:%M:%SZ')}
 
 
@@ -189,25 +229,30 @@ def main():
     keep = (now() - dt.timedelta(days=1)).strftime('%Y-%m-%d')
     tracked = [t for t in tracked if t['date'] >= keep]
     save(TRACK, tracked)
-    old = load(OUT, {}).get('flights', {})
+    global units
+    prevfile = load(OUT, {})
+    old = prevfile.get('flights', {})
+    month = now().strftime('%Y-%m')
+    units = prevfile.get('units', 0) if prevfile.get('month') == month else 0
     out = {}
     for t in tracked:
         key = f"{t['c']}{t['n']}_{t['date']}"
-        if key in old and finished(old[key]):
+        if key in old and (finished(old[key]) or not due(old[key])):
             out[key] = old[key]
             continue
         if not KEY:
-            out[key] = {'error': 'No FlightAware key set'}
+            out[key] = {'error': 'No AeroDataBox key set'}
             continue
         try:
-            out[key] = process(t)
+            out[key] = process(t, old.get(key))
         except urllib.error.HTTPError as e:
-            out[key] = {'error': f'FlightAware error {e.code}', 'checked': now().strftime('%Y-%m-%dT%H:%M:%SZ')}
+            out[key] = {'error': f'AeroDataBox error {e.code}', 'checked': now().strftime('%Y-%m-%dT%H:%M:%SZ')}
+        except RuntimeError:
+            out[key] = old.get(key) or {'error': 'Monthly lookup limit reached'}
         except Exception as e:
             out[key] = {'error': 'Lookup failed: ' + type(e).__name__}
-    save(OUT, {'updated': now().strftime('%Y-%m-%dT%H:%M:%SZ'), 'calls': calls, 'flights': out})
-    do_routes()
-    print('flights:', len(out), 'api calls:', calls)
+    save(OUT, {'updated': now().strftime('%Y-%m-%dT%H:%M:%SZ'), 'month': month, 'units': units, 'flights': out})
+    print('flights:', len(out), 'api calls:', calls, 'units used this month:', units)
 
 
 if __name__ == '__main__':

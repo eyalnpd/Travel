@@ -24,7 +24,7 @@ jobs:
         run: python3 tools/flights.py edit "$TITLE"
       - name: Refresh flight data
         env:
-          FLIGHTAWARE_API_KEY: ${{ secrets.FLIGHTAWARE_API_KEY }}
+          AERODATABOX_API_KEY: ${{ secrets.AERODATABOX_API_KEY }}
         run: python3 tools/flights.py
       - name: Commit if changed
         run: |

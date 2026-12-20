@@ -87,11 +87,11 @@ body{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh;paddi
 <div id="res"></div>
 <div class="lbl" style="display:flex;justify-content:space-between;align-items:center">My flights <button class="rf" id="frf">&#8635; Refresh</button></div>
 <div id="saved"></div>
-<div class="note">Live status comes from FlightAware for flights you track. For United, From and To also give a direct link to United's page.</div>
+<div class="note">Live status comes from AeroDataBox for flights you track. For United, From and To also give a direct link to United's page.</div>
 </div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='v2.9 · Dec 20, 2026';
+const VERSION='v2.11 · Dec 20, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -261,12 +261,12 @@ function showRoute(){const {o,d,date}=rsel;const e=rdata&&rdata.routes&&rdata.ro
   const fa=`https://www.flightaware.com/live/findflight?origin=K${o}&destination=K${d}`;
   const rq=`https://github.com/${REPO}/issues/new?title=${encodeURIComponent('route '+o+' '+d+' '+date)}`;
   let h=`<div class="row" style="display:block"><div class="c" style="width:auto">${o} → ${d}</div><div class="d">${date===ymd(0)?'Today':date===ymd(1)?'Tomorrow':date} · all flights on this route</div>`;
-  if(!e)h+=`<a class="tk" target="_blank" rel="noopener" href="${rq}">Search flights in app</a><div class="note">Tap, then Submit new issue. The list appears here in a few minutes.</div>`;
+  if(!e)h+=''
   else if(e.error)h+=`<div class="note">${e.error}</div>`;
   else if(!e.flights.length)h+=`<div class="note">No flights found. Checked ${tm(e.checked)}.</div>`;
   else h+=e.flights.map(f=>{const m=(f.ident||'').match(/^([A-Z0-9]{2})(\d{1,4})$/);const [t,bg,fg]=stat(f);
     return `<div class="leg"><div style="display:flex;justify-content:space-between;align-items:center"><div class="rt">${f.ident}</div><span class="pill" style="background:${bg};color:${fg}">${t}</span></div><div class="inb">${tm(f.out_a||f.out_e||f.out_s)} → ${tm(f.in_a||f.in_e||f.in_s)}${f.gate_o?' · Gate '+f.gate_o:''}${f.type?' · '+f.type:''}</div>${m?`<button class="tk" data-tr="${m[1]}|${m[2]}">Track this flight</button>`:''}</div>`}).join('')+`<div class="note">Checked ${tm(e.checked)}</div>`;
-  h+=`<div class="lk"><a target="_blank" rel="noopener" href="${fa}">FlightAware route search</a></div></div>`;
+  h+=`<div class="lk"><a style="background:#2b4fff;color:#fff" target="_blank" rel="noopener" href="${fa}">All ${o} to ${d} flights (FlightAware)</a><a target="_blank" rel="noopener" href="https://www.flightaware.com/live/airport/K${o}/departures">${o} departures</a><a target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent('flights '+o+' to '+d+' today')}">Google flights</a></div></div>`;
   $('res').innerHTML=h}
 const tm=s=>{if(!s)return '--';const d=new Date(s);return isNaN(d)?'--':d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})};
 function stat(l){if(l.cancelled)return['Cancelled','#c4271f','#fff'];if(l.diverted)return['Diverted','#c4271f','#fff'];
@@ -276,7 +276,7 @@ const pill=l=>{const [t,bg,fg]=stat(l);return `<span class="pill" style="backgro
 function detail(c,n,date,o,d){
   const e=fdata&&fdata.flights&&fdata.flights[c+n+'_'+date];
   const tr=`https://github.com/${REPO}/issues/new?title=${encodeURIComponent('track '+c+' '+n+' '+date+(o&&d?' '+o+' '+d:''))}`;
-  if(!e)return `<a class="tk" target="_blank" rel="noopener" href="${tr}">Track live status</a><div class="note">Tap, then Submit new issue. Status appears here in a few minutes.</div>`;
+  if(!e)return `<a class="tk" target="_blank" rel="noopener" href="${tr}">Track live status</a><div class="note">Tap, then Submit new issue. Status appears here in a few minutes, then tap Refresh.</div>`;
   if(e.error)return `<div class="note">${e.error}</div>`;
   if(!e.legs.length)return `<div class="note">No flight found for this date. Checked ${tm(e.checked)}.</div>`;
   return e.legs.map(l=>{
