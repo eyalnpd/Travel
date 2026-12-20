@@ -69,7 +69,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 </style>
 </head>
 <body>
-<div class="seg"><button data-v="tr">Track<span id="trn"></span></button><button data-v="air" id="segair"><i class="dot" id="segdot"></i><span id="segt">FAA</span></button><button data-v="fl">Flights</button><button data-v="set" aria-label="Settings" style="flex:0 0 46px">&#9881;</button></div>
+<div class="seg"><button data-v="tr">Track<span id="trn"></span></button><button data-v="air" id="segair"><i class="dot" id="segdot"></i><span id="segt">FAA</span></button><button data-v="set" aria-label="Settings" style="flex:0 0 46px">&#9881;</button></div>
 <div id="v-tr" hidden>
 <div class="head"><div><h1>Travel Status</h1><div class="sub" id="trsub">Flights you are tracking</div></div><button class="rf" id="frf">&#8635; Refresh</button></div>
 <div id="saved"></div>
@@ -85,6 +85,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="foot" style="margin-top:6px!important;padding-top:0!important"><a href="https://nasstatus.faa.gov/list" target="_blank" rel="noopener" style="color:#9db4ff">Open FAA status site (list view)</a></div>
 </div>
 <div id="v-fl" hidden>
+<div class="head"><div><h1>Settings</h1><div class="sub">Find flights and add them to Track</div></div></div>
 <div class="lbl" style="margin-top:0">Airline</div>
 <div class="chips" id="chips"></div>
 <select class="in" id="more" hidden></select>
@@ -97,7 +98,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="addn"></div>
 </div>
 <div id="v-set" hidden>
-<div class="lbl" style="margin-top:0">Live flight data key (AeroDataBox)</div>
+<div class="lbl" style="margin-top:26px">Live flight data key (AeroDataBox)</div>
 <div id="kbox"><div class="two"><input class="in" id="kin" type="password" autocomplete="off" placeholder="Paste AeroDataBox key" style="margin:0"><button class="chip on" id="ksave" style="background:#2b4fff;color:#fff">Save key</button></div></div>
 <div class="note" id="kst" style="margin-top:10px"></div>
 <div class="note" style="margin-top:10px">You only do this once. The key is kept on this phone only.</div>
@@ -108,7 +109,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div id="tip" hidden></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='v3.9 · Dec 20, 2026';
+const VERSION='v3.10 · Dec 20, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -252,7 +253,7 @@ $('my').onclick=()=>{const v=prompt('Your airport (3-letter code)',mine);if(v){m
 // ---- views
 document.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('.seg button').forEach(x=>x.classList.toggle('on',x===b));
-  $('v-tr').hidden=b.dataset.v!=='tr';$('v-air').hidden=b.dataset.v!=='air';$('v-fl').hidden=b.dataset.v!=='fl';$('v-set').hidden=b.dataset.v!=='set'});
+  $('v-tr').hidden=b.dataset.v!=='tr';$('v-air').hidden=b.dataset.v!=='air';$('v-fl').hidden=b.dataset.v!=='set';$('v-set').hidden=b.dataset.v!=='set'});
 // ---- flights
 const AIR=[['UA','United','UAL','https://www.united.com/en/us/flightstatus'],['DL','Delta','DAL','https://www.delta.com/flightstatus'],['AA','American','AAL','https://www.aa.com/travelInformation/flights/status']];
 const MORE=[['WN','Southwest','SWA'],['B6','JetBlue','JBU'],['AS','Alaska','ASA'],['NK','Spirit','NKS'],['F9','Frontier','FFT'],['G4','Allegiant','AAY'],['HA','Hawaiian','HAL'],['SY','Sun Country','SCX'],['AC','Air Canada','ACA'],['BA','British Airways','BAW'],['LH','Lufthansa','DLH'],['AF','Air France','AFR'],['KL','KLM','KLM'],['EK','Emirates','UAE'],['QR','Qatar','QTR'],['NZ','Air New Zealand','ANZ'],['AM','Aeromexico','AMX'],['AV','Avianca','AVA']];
@@ -269,7 +270,7 @@ function fl(){
   $('d0').classList.toggle('on',day===0);$('d1').classList.toggle('on',day===1);
   const keep=ymd(0);saved=saved.filter(x=>x.date>=keep);sv('flights',saved);
   try{render()}catch(e){}
-  $('saved').innerHTML=saved.map((x,i)=>`<div class="row" style="display:block"><div style="display:flex;justify-content:space-between"><div class="c" style="width:auto"><button class="st on" data-del="${i}" aria-label="Stop tracking">\u2605</button> ${x.c} ${x.n}</div><div><span class="d">${x.date===ymd(0)?'Today':x.date===ymd(1)?'Tomorrow':x.date}</span></div></div>${detail(x.c,x.n,x.date,x.o,x.d)}${links(x.c,x.n,x.o,x.d,x.date)}</div>`).join('')||'<div class="empty">No flights tracked yet.<br>Go to Flights, search, and tap \u2606 on the ones you want.</div>';
+  $('saved').innerHTML=saved.map((x,i)=>`<div class="row" style="display:block"><div style="display:flex;justify-content:space-between"><div class="c" style="width:auto"><button class="st on" data-del="${i}" aria-label="Stop tracking">\u2605</button> ${x.c} ${x.n}</div><div><span class="d">${x.date===ymd(0)?'Today':x.date===ymd(1)?'Tomorrow':x.date}</span></div></div>${detail(x.c,x.n,x.date,x.o,x.d)}${links(x.c,x.n,x.o,x.d,x.date)}</div>`).join('')||'<div class="empty">No flights tracked yet.<br><a href="#" id="kgo" style="color:#9db4ff">Add flights in Settings \u2699</a></div>';
   const tn=$('trn');tn.textContent=saved.length||'';tn.classList.toggle('has',saved.length>0);
   const an=$('addn');if(an)an.innerHTML=saved.length?`${saved.length} flight${saved.length>1?'s':''} in Track. <a href="#" id="gotr" style="color:#9db4ff">Open Track \u203a</a>`:'';
 }
@@ -300,7 +301,7 @@ function units(add){const m=new Date().toISOString().slice(0,7);let u=ld('units'
 async function adb(path,q){if(!akey())throw new Error('nokey');if(units()+2>CAP)throw new Error('cap');
   const go=()=>fetch(ADB+path+(q?'?'+new URLSearchParams(q):''),{headers:{'x-api-market-key':akey()}});const gap=1300-(Date.now()-(adb.last||0));if(gap>0)await new Promise(z=>setTimeout(z,gap));let r=await go();adb.last=Date.now();if(r.status===429){await new Promise(z=>setTimeout(z,2500));r=await go();adb.last=Date.now()}if(r.ok||r.status===204)units(2);
   if(r.status===204||r.status===404)return [];if(!r.ok)throw new Error('http'+r.status);const t=await r.text();return t.trim()?JSON.parse(t):[]}
-const emsg=e=>{const m=String(e&&e.message||e);return m==='nokey'?'Live data is off. Add your key in Settings (\u2699 at the top).':m==='cap'?'Monthly lookup limit reached.':/http40[13]/.test(m)?'AeroDataBox did not accept the key. Check it and save it again.':m==='http429'?'AeroDataBox says the limit is reached. Wait a minute and tap Search again.':/^http/.test(m)?'AeroDataBox error '+m.slice(4)+'.':'Could not reach AeroDataBox from this device.'};
+const emsg=e=>{const m=String(e&&e.message||e);return m==='nokey'?'Live data is off. Add your key further down this page.':m==='cap'?'Monthly lookup limit reached.':/http40[13]/.test(m)?'AeroDataBox did not accept the key. Check it and save it again.':m==='http429'?'AeroDataBox says the limit is reached. Wait a minute and tap Search again.':/^http/.test(m)?'AeroDataBox error '+m.slice(4)+'.':'Could not reach AeroDataBox from this device.'};
 const iso=t=>{let u=t&&t.utc;if(!u)return null;u=u.trim().replace(' ','T');if(/T\d\d:\d\dZ$/.test(u))u=u.slice(0,-1)+':00Z';return u};
 function slimA(f){const dep=f.departure||{},arr=f.arrival||{},st=(f.status||'').replace(/ /g,'');
   const out_s=iso(dep.scheduledTime),in_s=iso(arr.scheduledTime),out_r=iso(dep.runwayTime)||iso(dep.revisedTime),in_r=iso(arr.runwayTime)||iso(arr.revisedTime);
@@ -340,8 +341,8 @@ async function fetchRoute(o,d,date){const k=o+'-'+d+'_'+date;
   catch(e){rdata.routes[k]={error:emsg(e),checked:stamp()}}
   const keep=ymd(-1);Object.keys(rdata.routes).forEach(x=>{if(x.split('_')[1]<keep)delete rdata.routes[x]});sv('rcache',rdata.routes)}
 function keyUi(){const st=$('kst');if(!st)return;st.textContent=akey()?('Key saved \u2713 \u00b7 '+units()+' of '+CAP+' lookup units used this month. Paste a new key above to replace it.'):'No key saved yet.';
-  $('khint').innerHTML=akey()?'':'Live data is off. Add your key in <a href="#" id="kgo" style="color:#9db4ff">Settings \u2699</a>.'}
-document.addEventListener('click',e=>{if(e.target.id==='gotr'){e.preventDefault();document.querySelector('.seg [data-v=tr]').click()}if(e.target.id==='kgo'){e.preventDefault();document.querySelector('.seg [data-v=set]').click()}});
+  $('khint').innerHTML=akey()?'':'Live data is off. Add your key in Settings \u2699.'}
+document.addEventListener('click',e=>{if(e.target.id==='gotr'){e.preventDefault();document.querySelector('.seg [data-v=tr]').click()}if(e.target.closest('#kgo')){e.preventDefault();document.querySelector('.seg [data-v=set]').click()}});
 const isT=(c,n,date)=>saved.some(x=>x.c===c&&x.n===n&&x.date===date);
 function showRes(){if(rsel){showRoute();return}if(!lastq||isT(lastq.c,lastq.n,lastq.date)){lastq=null;$('res').innerHTML='';return}const q=lastq;
   $('res').innerHTML=`<div class="row" style="display:block"><div style="display:flex;justify-content:space-between;align-items:center"><div><div class="c" style="width:auto">${q.c} ${q.n}</div><div class="d">${q.date===ymd(0)?'Today':q.date===ymd(1)?'Tomorrow':q.date}</div></div><button class="tk" style="border:0;margin:0;background:#2b4fff;color:#fff" data-tk="${q.c}|${q.n}|${q.o||''}|${q.d||''}|${q.date}">\u2606 Track</button></div>${detail(q.c,q.n,q.date,q.o,q.d)}${links(q.c,q.n,q.o,q.d,q.date)}</div>`}
@@ -380,7 +381,7 @@ function detail(c,n,date,o,d){
 <div class="inb">${[l.type,l.reg].filter(Boolean).join(' · ')||'Aircraft not assigned yet'}${ch?'<br><b>Earlier flights of this plane</b><br>'+ch:''}${l.chainNone&&!ch?'<br>No earlier flights found for this plane today.':''}${l.chainErr?'<br>'+l.chainErr:''}</div>${l.reg&&!l.out_a?`<button class="tk" style="border:0" data-ch="${k}|${i}">${ch?'Update where the plane is':'Where is this plane coming from?'}</button>`:''}</div>`}).join('')+`<div class="note">${e.warn?e.warn+' Showing the last result. ':''}Checked ${tm(e.checked)}</div>`}
 chips=DEF.concat(chips.filter(c=>!DEF.includes(c)));sv('chips',chips);
 fl();loadFlights();$('frf').onclick=()=>loadFlights(true);keyUi();
-document.querySelector('.seg [data-v='+(saved.length?'tr':'fl')+']').click();
+document.querySelector('.seg [data-v=tr]').click();
 $('clr').onclick=()=>{const b=$('clr');if(!b.dataset.arm){b.dataset.arm='1';b.textContent='Tap again to clear';b.style.background='#c4271f';b.style.color='#fff';setTimeout(()=>{delete b.dataset.arm;b.textContent='Clear current trip';b.style.background='#22305a';b.style.color='#dfe7ff'},4000);return}
   delete b.dataset.arm;saved=[];marks=[];fdata.flights={};rdata.routes={};rsel=null;lastq=null;sel='UA';day=0;
   sv('flights',saved);sv('marks',marks);sv('fcache',{});sv('rcache',{});sv('sel',sel);
