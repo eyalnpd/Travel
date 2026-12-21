@@ -112,6 +112,9 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div id="res"></div>
 </div>
 <div id="v-set" hidden>
+<div class="lbl" style="margin-top:26px">Current trip</div>
+<button class="go" id="clr" style="background:#22305a;color:#dfe7ff">Clear current trip</button>
+<div class="note" id="clrn" style="margin-top:8px">Removes tracked flights, starred airports and the last search. Your key, your airport and hidden airports stay.</div>
 <div class="lbl" style="margin-top:26px">Your name</div>
 <div class="two"><input class="in" id="unm" type="text" maxlength="30" autocomplete="off" placeholder="Your name" style="margin:0"><button class="chip" id="unsave">Save</button></div>
 <div class="lbl" style="margin-top:26px">Live flight data</div>
@@ -124,9 +127,6 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <button class="chip" id="ktest" style="margin-top:10px">Test saved key</button>
 <div class="note" style="margin-top:10px">You only do this once. The key is kept on this phone only.</div>
 </div>
-<div class="lbl" style="margin-top:26px">Current trip</div>
-<button class="go" id="clr" style="background:#22305a;color:#dfe7ff">Clear current trip</button>
-<div class="note" id="clrn" style="margin-top:8px">Removes tracked flights, starred airports and the last search. Your key, your airport and hidden airports stay.</div>
 <div id="obox"><div class="lbl" style="margin-top:26px">Owner access</div>
 <div class="two"><input class="in" id="oin" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-1p-ignore data-lpignore="true" placeholder="Owner code" style="margin:0;-webkit-text-security:disc"><button class="chip" id="ounl">Unlock</button></div>
 <div class="note" id="ost">Only for the person who runs this app.</div></div>
@@ -142,7 +142,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='v9.3 · Dec 21, 2026';
+const VERSION='v9.4 · Dec 21, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
