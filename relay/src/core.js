@@ -12,7 +12,8 @@ export function cors(req) {
   return {
     "Access-Control-Allow-Origin": ok ? o : ORIGINS[0],
     Vary: "Origin",
-    "Access-Control-Allow-Headers": "content-type,x-user,x-owner",
+    "Access-Control-Allow-Headers": "content-type,x-user,x-owner,x-follow",
+    "Access-Control-Expose-Headers": "x-updated,x-cache",
     "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
     "Access-Control-Max-Age": "86400",
   };
@@ -49,14 +50,84 @@ function note(u, a, units, now) {
   else u.acts = [{ t: now, a }, ...(u.acts || [])].slice(0, 5);
 }
 
+// short shared memory of lookups: the same flight asked twice costs units once
+const MEM = new Map();
+function cget(k, ttl) { const e = MEM.get(k); return e && Date.now() - e.t < ttl * 1000 ? e : null; }
+function cset(k, v) { if (MEM.size > 300) { const old = [...MEM].sort((a, b) => a[1].t - b[1].t).slice(0, 100); old.forEach(([x]) => MEM.delete(x)); } MEM.set(k, { ...v, t: Date.now() }); }
+function ttl(p) { return p.startsWith("/airports/") ? 86400 : p.startsWith("/flights/airports/") ? 600 : 120; }
+const FAA = { events: "https://nasstatus.faa.gov/api/airport-events", ops: "https://nasstatus.faa.gov/api/operations-plan" };
+async function faaPull(st, which) {
+  try {
+    const r = await fetch(FAA[which], { headers: { "User-Agent": "Mozilla/5.0", Accept: "application/json" } });
+    const t = await r.text();
+    if (r.ok && /^[\[{]/.test(t.trim()) && t.length < 1500000) { const v = { body: t, at: Date.now() }; MEM.set("faa:" + which, { ...v, t: Date.now() }); await st.put("faa:" + which, v); return true; }
+  } catch (e) {}
+  return false;
+}
+const utc = (o) => { const u = o && o.utc; if (!u) return null; const d = Date.parse(u.trim().replace(" ", "T")); return isNaN(d) ? null : d; };
+function summarize(list, o) {
+  let L = (Array.isArray(list) ? list : []).filter((f) => !f.isCargo);
+  const m = L.filter((f) => !o || (f.departure && f.departure.airport && f.departure.airport.iata === o));
+  if (m.length) L = m;
+  const f = L[0];
+  if (!f) return { none: true };
+  const a = f.arrival || {}, sch = utc(a.scheduledTime), act = utc(a.runwayTime) || utc(a.revisedTime);
+  const cancelled = /cancel/i.test(f.status || "");
+  return { cancelled, delay: !cancelled && sch && act ? Math.round((act - sch) / 60000) : null, status: f.status || "" };
+}
+async function addTotal(st, now, c, ok) {
+  const tt = (await st.get("tot")) || { calls: 0, units: 0, day: "", dcalls: 0, dunits: 0, since: now };
+  if (tt.day !== day(now)) { tt.day = day(now); tt.dcalls = 0; tt.dunits = 0; }
+  tt.calls++; tt.dcalls++;
+  if (ok) { tt.units += c; tt.dunits += c; }
+  await st.put("tot", tt);
+}
+
 export async function handle(req, env, st) {
   const H = cors(req);
   const J = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...H, "content-type": "application/json", "cache-control": "no-store" } });
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 4, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 5, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY });
+  if (p === "/cron") {
+    if (!env.OWNER_CODE || req.headers.get("x-internal") !== env.OWNER_CODE) return J({ error: "notfound" }, 404);
+    await faaPull(st, "events");
+    const o = MEM.get("faa:ops");
+    if (!o || now - o.at > 600000) await faaPull(st, "ops");
+    return J({ ok: true });
+  }
+  if (p === "/faa/events" || p === "/faa/ops") {
+    const k = "faa:" + p.slice(5);
+    let v = MEM.get(k) || (await st.get(k));
+    if (!v || now - v.at > 900000) return J({ error: "stale", message: "No fresh FAA data" }, 503);
+    return new Response(v.body, { headers: { ...H, "content-type": "application/json", "cache-control": "no-store", "x-updated": String(v.at) } });
+  }
   if (!env.OWNER_CODE || !env.FLIGHT_KEY) return J({ error: "setup", message: "Relay is not set up yet" }, 503);
+
+  // someone following a shared trip: can read that trip and its flights, nothing else
+  const ft = (req.headers.get("x-follow") || "").trim();
+  if (ft) {
+    if (!/^[a-f0-9]{20}$/.test(ft)) return J({ error: "follow", message: "This trip link is not valid" }, 401);
+    const sid = await st.get("s:" + ft);
+    const su = sid && (await st.get("u:" + sid));
+    if (!su || su.blocked || su.share !== ft) return J({ error: "follow", message: "This trip is no longer shared" }, 401);
+    const tr = (await st.get("t:" + sid)) || { flights: [], trip: null, ts: 0 };
+    if (p === "/follow") return J({ ok: true, name: su.name, flights: tr.flights || [], trip: tr.trip || null, ts: tr.ts || 0 });
+    const m = /^\/adb\/flights\/number\/([A-Z0-9]+)\/(\d{4}-\d\d-\d\d)$/.exec(p);
+    if (!m || req.method !== "GET" || !(tr.flights || []).some((f) => f.c + f.n === m[1] && f.date === m[2])) return J({ error: "path", message: "Not part of this trip" }, 400);
+    const path = p.slice(4), ck = path + url.search;
+    let c = cget(ck, 300);
+    if (!c) {
+      const r = await fetch(UP + path + url.search, { headers: { "x-api-market-key": env.FLIGHT_KEY, accept: "application/json" } });
+      c = { status: r.status, body: await r.text(), ct: r.headers.get("content-type") || "application/json" };
+      if (r.ok || r.status === 204 || r.status === 404) cset(ck, c);
+      note(su, "followers checked " + m[1], r.ok ? 2 : 0, now);
+      await st.put("u:" + sid, su);
+      await addTotal(st, now, 2, r.ok);
+    }
+    return new Response(c.status === 204 ? null : c.body, { status: c.status, headers: { ...H, "content-type": c.ct, "cache-control": "no-store" } });
+  }
 
   // who is asking
   let owner = false, u = null, id = null;
@@ -96,16 +167,60 @@ export async function handle(req, env, st) {
     if (!OK_PATH.test(path) || path.includes("..")) return J({ error: "path", message: "Not allowed" }, 400);
     const c = cost(path);
     if (u.day === day(now) && !owner && (u.units || 0) + c > DAY_CAP) return J({ error: "cap", message: "Daily limit reached. Try again tomorrow." }, 429);
+    const ck = path + url.search, hit = cget(ck, ttl(path));
+    if (hit) {
+      note(u, what(path), 0, now);
+      await st.put("u:" + id, u);
+      return new Response(hit.status === 204 ? null : hit.body, { status: hit.status, headers: { ...H, "content-type": hit.ct, "cache-control": "no-store", "x-cache": "hit" } });
+    }
     const r = await fetch(UP + path + url.search, { headers: { "x-api-market-key": env.FLIGHT_KEY, accept: "application/json" } });
     const txt = await r.text();
+    const ct = r.headers.get("content-type") || "application/json";
+    if (r.ok || r.status === 204 || r.status === 404) cset(ck, { status: r.status, body: txt, ct });
     note(u, what(path), r.ok ? c : 0, now);
     await st.put("u:" + id, u);
-    const tt = (await st.get("tot")) || { calls: 0, units: 0, day: "", dcalls: 0, dunits: 0, since: now };
-    if (tt.day !== day(now)) { tt.day = day(now); tt.dcalls = 0; tt.dunits = 0; }
-    tt.calls++; tt.dcalls++;
-    if (r.ok) { tt.units += c; tt.dunits += c; }
-    await st.put("tot", tt);
-    return new Response(txt, { status: r.status, headers: { ...H, "content-type": r.headers.get("content-type") || "application/json", "cache-control": "no-store" } });
+    await addTotal(st, now, c, r.ok);
+    return new Response(r.status === 204 ? null : txt, { status: r.status, headers: { ...H, "content-type": ct, "cache-control": "no-store" } });
+  }
+  if (p === "/trip") {
+    if (req.method === "GET") return J({ ok: true, ...((await st.get("t:" + id)) || { flights: [], trip: null, ts: 0 }) });
+    const fl = Array.isArray(body.flights) ? body.flights.slice(0, 8) : [];
+    const clean = fl.map((f) => ({ c: String(f.c || "").slice(0, 3), n: String(f.n || "").slice(0, 4), o: String(f.o || "").slice(0, 3), d: String(f.d || "").slice(0, 3), date: String(f.date || "").slice(0, 10), dep: String(f.dep || "").slice(0, 30), arr: String(f.arr || "").slice(0, 30) }));
+    const t = body.trip && typeof body.trip === "object" ? { o: String(body.trip.o || "").slice(0, 3), d: String(body.trip.d || "").slice(0, 3), date: String(body.trip.date || "").slice(0, 10), auto: !!body.trip.auto } : null;
+    const rec = { flights: clean, trip: clean.length ? t : null, ts: Number(body.ts) || now };
+    await st.put("t:" + id, rec);
+    if (clean.length) { note(u, "trip " + clean.map((f) => f.c + f.n).join(", "), 0, now); await st.put("u:" + id, u); }
+    return J({ ok: true, ts: rec.ts });
+  }
+  if (p === "/share" && req.method === "POST") {
+    if (body.off) { if (u.share) await st.delete("s:" + u.share); delete u.share; await st.put("u:" + id, u); return J({ ok: true, off: true }); }
+    if (!u.share) { u.share = crypto.randomUUID().replace(/-/g, "").slice(0, 20); await st.put("s:" + u.share, id); await st.put("u:" + id, u); }
+    return J({ ok: true, token: u.share, link: APP + "?f=" + u.share });
+  }
+  const hm = /^\/hist\/([A-Z0-9]{3,7})$/.exec(p);
+  if (hm && req.method === "GET") {
+    const X = hm[1], o = (url.searchParams.get("o") || "").toUpperCase().slice(0, 3), out = [];
+    for (let i = 1; i <= 5; i++) {
+      const d = day(now - i * 86400000), k = "h:" + X + ":" + o + ":" + d;
+      let v = await st.get(k);
+      if (!v) {
+        if (!owner && u.day === day(now) && (u.units || 0) + 2 > DAY_CAP) break;
+        if (out.some((x) => x.fresh)) await new Promise((z) => setTimeout(z, 1200));
+        const r = await fetch(UP + "/flights/number/" + X + "/" + d, { headers: { "x-api-market-key": env.FLIGHT_KEY, accept: "application/json" } });
+        if (!r.ok && r.status !== 204 && r.status !== 404) { await addTotal(st, now, 2, false); break; }
+        let j = [];
+        try { j = r.status === 200 ? JSON.parse(await r.text()) : []; } catch (e) {}
+        v = summarize(j, o);
+        await st.put(k, v);
+        note(u, "track record " + X, 2, now);
+        await addTotal(st, now, 2, true);
+        out.push({ date: d, ...v, fresh: true });
+        continue;
+      }
+      out.push({ date: d, ...v });
+    }
+    await st.put("u:" + id, u);
+    return J({ ok: true, flight: X, days: out.map(({ fresh, ...x }) => x) });
   }
 
   // owner only below

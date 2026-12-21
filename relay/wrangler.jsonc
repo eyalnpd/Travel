@@ -2,6 +2,7 @@
   "name": "travel-relay",
   "main": "src/index.js",
   "workers_dev": true,
+  "triggers": { "crons": ["* * * * *"] },
   "compatibility_date": "2026-06-01",
   "durable_objects": { "bindings": [{ "name": "STORE", "class_name": "Store" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Store"] }],
