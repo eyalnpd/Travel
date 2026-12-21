@@ -55,7 +55,7 @@ export async function handle(req, env, st) {
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay" });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 3, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY });
   if (!env.OWNER_CODE || !env.FLIGHT_KEY) return J({ error: "setup", message: "Relay is not set up yet" }, 503);
 
   // who is asking
