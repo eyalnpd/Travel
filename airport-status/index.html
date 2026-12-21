@@ -139,7 +139,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='v8.9 · Dec 20, 2026';
+const VERSION='v9.0 · Dec 20, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -740,7 +740,7 @@ function detail(c,n,date,o,d){
     const tcol=(now,sch)=>{const d=(Date.parse(now||sch)-Date.parse(sch))/6e4;return l.cancelled?'#ff6b6b':isNaN(d)||d<=0?'#4ade80':d>=15?'#fbbf24':''};
     const dcol=tcol(l.out_a||l.out_e,l.out_s),acol=tcol(l.in_a||l.in_e,l.in_s);
     const off=(now,sch,col,est)=>{if(l.cancelled||!sch)return '';const d=Math.round((Date.parse(now||sch)-Date.parse(sch))/6e4);if(isNaN(d))return '';
-      return ` <span style="font-size:12px;font-weight:600;color:${col||'#dfe7ff'};white-space:nowrap">${d===0?'on time':(d>0?'+':'\u2212')+Math.abs(d)+' min'+(est?' est.':'')}</span>`};
+      return ` <span style="font-size:12px;font-weight:600;color:${col||'#dfe7ff'};white-space:nowrap">${(d===0?'on time':(d>0?'+':'\u2212')+Math.abs(d)+' min')+(est?' est.':'')}</span>`};
     const ch=(l.chain||[]).map(x=>`${x.ident} ${x.from}→${x.to} · ${stat(x)[0]}${x.in_a?' '+tm(x.in_a):x.out_a?'':' · dep '+tm(x.out_e||x.out_s)}`).join('<br>');
     return `<div class="leg"><div style="display:flex;justify-content:space-between;align-items:center"><div class="rt">${l.from||'?'} → ${l.to||'?'}</div>${pill(l)}</div>
 <div class="tm"><div><div class="k">${dep[0]}</div><div class="v"${dcol?` style="color:${dcol}"`:''}>${tm(dep[1])}${off(l.out_a||l.out_e,l.out_s,dcol,!l.out_a)}</div><div class="note" style="margin:0">${[l.term_o&&'Terminal '+TV(l.term_o),l.gate_o&&'Gate '+GV(l.gate_o)].filter(Boolean).join(' · ')}</div></div>
