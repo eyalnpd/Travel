@@ -60,8 +60,9 @@ async function faaPull(st, which) {
   try {
     const r = await fetch(FAA[which], { headers: { "User-Agent": "Mozilla/5.0", Accept: "application/json" } });
     const t = await r.text();
+    await st.put("faadbg:" + which, { at: Date.now(), status: r.status, len: t.length, head: t.slice(0, 40) });
     if (r.ok && /^[\[{]/.test(t.trim()) && t.length < 1500000) { const v = { body: t, at: Date.now() }; MEM.set("faa:" + which, { ...v, t: Date.now() }); await st.put("faa:" + which, v); return true; }
-  } catch (e) {}
+  } catch (e) { try { await st.put("faadbg:" + which, { at: Date.now(), status: 0, err: String(e).slice(0, 120) }); } catch (x) {} }
   return false;
 }
 const utc = (o) => { const u = o && o.utc; if (!u) return null; const d = Date.parse(u.trim().replace(" ", "T")); return isNaN(d) ? null : d; };
@@ -89,7 +90,7 @@ export async function handle(req, env, st) {
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 5, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 6, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
   if (p === "/cron") {
     if (!env.OWNER_CODE || req.headers.get("x-internal") !== env.OWNER_CODE) return J({ error: "notfound" }, 404);
     await faaPull(st, "events");
