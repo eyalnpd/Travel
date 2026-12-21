@@ -227,7 +227,7 @@ export async function handle(req, env, st) {
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 12, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 13, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
   if (p === "/cron") {
     if (!env.OWNER_CODE || req.headers.get("x-internal") !== env.OWNER_CODE) return J({ error: "notfound" }, 404);
     await faaPull(st, "events");
@@ -258,7 +258,7 @@ export async function handle(req, env, st) {
     if (!/^[a-f0-9]{20}$/.test(ft)) return J({ error: "follow", message: "This trip link is not valid" }, 401);
     const sid = await st.get("s:" + ft);
     const su = sid && (await st.get("u:" + sid));
-    if (!su || su.blocked || su.share !== ft) return J({ error: "follow", message: "This trip is no longer shared" }, 401);
+    if (!su || sid !== "owner" || su.blocked || su.share !== ft) return J({ error: "follow", message: "This trip is no longer shared" }, 401);
     const tr = (await st.get("t:" + sid)) || { flights: [], trip: null, ts: 0 };
     if (p === "/follow") return J({ ok: true, name: su.name, flights: tr.flights || [], trip: tr.trip || null, ts: tr.ts || 0 });
     const m = /^\/adb\/flights\/number\/([A-Z0-9]+)\/(\d{4}-\d\d-\d\d)$/.exec(p);
@@ -355,6 +355,7 @@ export async function handle(req, env, st) {
     return J({ ok: true, ts: rec.ts });
   }
   if (p === "/share" && req.method === "POST") {
+    if (!owner && !body.off) return J({ error: "share", message: "Sharing a trip is limited to the owner for now" }, 403);
     if (body.off) { if (u.share) await st.delete("s:" + u.share); delete u.share; await st.put("u:" + id, u); return J({ ok: true, off: true }); }
     if (!u.share) { u.share = crypto.randomUUID().replace(/-/g, "").slice(0, 20); await st.put("s:" + u.share, id); await st.put("u:" + id, u); }
     return J({ ok: true, token: u.share, link: APP + "?f=" + u.share });
