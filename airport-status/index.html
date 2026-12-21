@@ -137,7 +137,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='v8.5 · Dec 20, 2026';
+const VERSION='v8.6 · Dec 20, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -358,9 +358,8 @@ $('addf').onclick=async()=>{const n=$('fn').value.replace(/\D/g,''),an=$('addn')
   if(isT(sel,n,date)){say(nm+' is already in your trip.','#fbbf24');return}if(!live()){say(emsg('nokey'),'#ff8a8a');return}if(b.dataset.busy)return;
   b.dataset.busy='1';b.textContent='Looking up '+nm+'\u2026';say('');try{await fetchFlight(q,true)}catch(e){}delete b.dataset.busy;b.textContent='+ Add flight';
   const L=legsOf(q),e=fdata.flights[fkey(q)];if(!L){say(e&&e.error?esc(String(e.error)):'Could not find '+nm+' for '+(day?'tomorrow':'today')+'. Check the airline and the number.','#ff8a8a');return}
-  let pick=L[0];if(L.length>1){const pl=lastLeg(),pa=pl?(pl.L?Date.parse(pl.L[pl.L.length-1].in_e||pl.L[pl.L.length-1].in_s):Date.parse(pl.x.arr)):0,dp=l=>Date.parse(l.out_e||l.out_s);
-    pick=(pa?L.find(l=>dp(l)>=pa):null)||L.find(l=>!l.out_a)||L[L.length-1]}
-  addLeg(q,pick,nm)};
+  if(L.length>1){pend={q,L,nm};an.style.color='';an.innerHTML='<b style="color:#dfe7ff">'+nm+' has '+L.length+' flights that day. Which one?</b><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">'+L.map((l,k)=>`<button class="chip on" data-leg="${k}" style="background:#2b4fff;color:#fff;font-size:15px;padding:10px 16px">${l.from} \u2192 ${l.to}</button>`).join('')+'</div>';return}
+  addLeg(q,L[0],nm)};
 let pend=null;
 function addLeg(q,pick,nm){const e=fdata.flights[fkey(q)];if(e&&e.legs&&e.legs.length>1){e.legs=[pick];sv('fcache',fdata.flights)}
   q.o=pick.from;q.d=pick.to;q.dep=pick.out_s||'';q.arr=pick.in_s||'';
