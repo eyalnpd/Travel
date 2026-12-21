@@ -114,7 +114,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div id="v-set" hidden>
 <div class="lbl" style="margin-top:26px">Current trip</div>
 <button class="go" id="clr" style="background:#22305a;color:#dfe7ff">Clear current trip</button>
-<div class="note" id="clrn" style="margin-top:8px">Removes tracked flights, starred airports and the last search. Your key, your airport and hidden airports stay.</div>
+<div class="note" id="clrn" style="margin-top:8px">Removes tracked flights, starred airports and the last search. Your key and your airport stay.</div>
 <div class="lbl" style="margin-top:26px">Your name</div>
 <div class="two"><input class="in" id="unm" type="text" maxlength="30" autocomplete="off" placeholder="Your name" style="margin:0"><button class="chip" id="unsave">Save</button></div>
 <div class="lbl" style="margin-top:26px">Live flight data</div>
@@ -147,7 +147,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='v10.2 · Dec 21, 2026';
+const VERSION='v10.3 · Dec 21, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -157,7 +157,7 @@ const ld=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){retu
 const RELAY='https://travel-relay.eyal-6ba.workers.dev';
 const FOL=(()=>{try{const m=/[?&]f=([a-f0-9]{20})\b/.exec(location.search);if(m){localStorage.setItem('fol',m[1]);return m[1]}return localStorage.getItem('fol')||''}catch(e){return ''}})();
 const sv=(k,v)=>{if(FOL&&/^(flights|trip|fcache|rcache|marks|watch)$/.test(k))return;try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}if((k==='flights'||k==='trip')&&window.syncSoon)window.syncSoon()};
-let marks=ld('marks',[]);let asOf='',hidden=ld('hidden',['TEB']),mine=ld('mine','RDU'),tab='all',items=[],ok=false;
+let marks=ld('marks',[]);let asOf='',hidden=['TEB'],mine=ld('mine','RDU'),tab='all',items=[],ok=false;
 const txt=(el,t)=>(el.querySelector(t)?.textContent||'').trim();
 // Closures that only affect general aviation / military are not commercial
 const NONCOM=/general aviation|\bGA\b|transient|V-22|F-35|VTOL|military|PPR/i;
@@ -270,7 +270,7 @@ function tripRows(){const t=tripAp();if(!t.length)return '';
     const k=ev?KIND[ev.kind]:(ok?KIND.ok:{t:'?',bg:'#444',fg:'#fff'});
     return `<div class="row"><div class="c">${a.code}</div><div class="m"><div class="n">${NAMES[a.code]||''}</div><div class="d">${a.roles.join(' / ')} · ${a.fl.join(', ')}${ev&&ev.d?' · '+ev.d:''}</div></div><span class="pill" style="background:${k.bg};color:${k.fg}">${k.t}</span></div>`}).join('')}
 function row(i){const k=KIND[i.kind];
-  return `<div class="row"><div class="c">${i.code}</div><div class="m"><div class="n">${NAMES[i.code]||''}</div><div class="d">${i.d}</div></div><span class="pill" style="background:${k.bg};color:${k.fg}">${k.t}</span><button class="st${marks.includes(i.code)?' on':''}" data-m="${i.code}" aria-label="Mark ${i.code}">${marks.includes(i.code)?'\u2605':'\u2606'}</button><button class="x" data-h="${i.code}" aria-label="Hide ${i.code}">×</button></div>`}
+  return `<div class="row"><div class="c">${i.code}</div><div class="m"><div class="n">${NAMES[i.code]||''}</div><div class="d">${i.d}</div></div><span class="pill" style="background:${k.bg};color:${k.fg}">${k.t}</span><button class="st${marks.includes(i.code)?' on':''}" data-m="${i.code}" aria-label="Mark ${i.code}">${marks.includes(i.code)?'\u2605':'\u2606'}</button></div>`}
 function render(){
   const vis=items.filter(i=>!hidden.includes(i.code));
   const n=k=>vis.filter(i=>i.kind===k).length;
@@ -292,7 +292,7 @@ function render(){
   }else{h=vis.filter(i=>i.kind===tab).sort((x,y)=>x.code.localeCompare(y.code)).map(row).join('')||'<div class="empty">None right now</div>'}
   $('list').innerHTML=h;
   $('trip').innerHTML=tripRows();$('outl').innerHTML=outlookRows();segTitle();
-  if(hidden.length)$('foot').innerHTML=`Commercial airports only · ${hidden.length} hidden (<a href="#" id="unh" style="color:#7da2ff">show all</a>)`;
+
 }
 async function refresh(){
   const t0=Date.now();$('rf').classList.add('spin');$('rft').textContent='Updating…';$('list').classList.add('load');$('sub').textContent='Refreshing FAA data…';
