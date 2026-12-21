@@ -39,7 +39,7 @@ h1{margin:0;font-size:28px}.sub{font-size:14px;color:var(--mute);margin-top:2px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 14px}
 .chip{border:0;background:var(--card);color:var(--mute);border-radius:99px;padding:9px 14px;font-size:15px;font-weight:600}
 .chip.on{background:#2b4fff;color:#fff}
-.in::placeholder{color:#2f3c63;opacity:1}.in{width:100%;background:var(--card);border:1px solid #26335a;color:var(--tx);border-radius:12px;padding:13px;font-size:18px;margin-bottom:12px}
+#fn::placeholder{color:#2f3c63;opacity:1}#dsel option{background:#141d33;color:#eef2ff}.in::placeholder{color:#2f3c63;opacity:1}.in{width:100%;background:var(--card);border:1px solid #26335a;color:var(--tx);border-radius:12px;padding:13px;font-size:18px;margin-bottom:12px}
 .two{display:flex;gap:8px;margin-bottom:12px}.two button{flex:1}
 .go{width:100%;border:0;background:#2b4fff;color:#fff;border-radius:12px;padding:14px;font-size:17px;font-weight:700}
 .lk{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
@@ -93,8 +93,10 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="lbl" style="margin-top:0">Airline</div>
 <div class="chips" id="chips"></div>
 <select class="in" id="more" hidden></select>
-<input class="in" id="fn" autocomplete="off" inputmode="numeric" maxlength="4" placeholder="Flight number">
-<div class="two"><button class="chip on" id="d0"></button><button class="chip" id="d1"></button></div>
+<div style="display:grid;grid-template-columns:1.3fr 1fr;gap:10px;margin-bottom:12px">
+<label style="display:block;background:var(--card);border:1px solid #26335a;border-radius:12px;padding:8px 13px"><div style="font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:.5px">Flight number</div><input id="fn" autocomplete="off" inputmode="numeric" maxlength="4" placeholder="2407" style="width:100%;background:transparent;border:0;outline:0;color:var(--tx);font-size:20px;font-weight:700;padding:0"></label>
+<label style="display:block;background:var(--card);border:1px solid #26335a;border-radius:12px;padding:8px 13px;position:relative"><div style="font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:.5px">Day</div><select id="dsel" style="width:100%;background:transparent;border:0;outline:0;color:var(--tx);font-size:20px;font-weight:700;padding:0;appearance:none;-webkit-appearance:none"><option value="0">Today</option><option value="1">Tomorrow</option></select><span style="position:absolute;right:12px;bottom:10px;color:var(--mute);pointer-events:none">&#9662;</span></label>
+</div>
 <button class="go" id="addf">+ Add flight</button>
 <div class="note" id="addn" style="margin-top:8px!important"></div>
 <div id="tsofar" style="margin-top:14px"></div>
@@ -137,7 +139,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='v8.7 · Dec 20, 2026';
+const VERSION='v8.8 · Dec 20, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -313,8 +315,7 @@ function links(c,n,o,d,dt){const a=air(c),f=c+n;const u=(c==='UA'&&o&&d&&dt)?`ht
   return `<div class="lk"><a style="background:#2b4fff;color:#fff" target="_blank" rel="noopener" href="${u}">${a[1]} status</a><a target="_blank" rel="noopener" href="https://www.flightaware.com/live/flight/${a[2]}${n}">FlightAware</a><a target="_blank" rel="noopener" href="https://www.flightradar24.com/data/flights/${f.toLowerCase()}">Flightradar24</a></div>`}
 function fl(){
   $('chips').innerHTML=chips.map(c=>`<button class="chip${c===sel?' on':''}" data-c="${c}">${air(c)[1]}${AIR.some(a=>a[0]===c)?'':` <span data-r="${c}">×</span>`}</button>`).join('')+'<button class="chip" data-add="1">+ Add</button>';
-  $('d0').textContent='Today · '+lab(0);$('d1').textContent='Tomorrow · '+lab(1);
-  $('d0').classList.toggle('on',day===0);$('d1').classList.toggle('on',day===1);
+  {const ds=$('dsel');ds.options[0].textContent='Today \u00b7 '+lab(0);ds.options[1].textContent='Tomorrow \u00b7 '+lab(1);ds.value=String(day)}
   const keep=ymd(0);saved=saved.filter(x=>x.date>=keep);sv('flights',saved);try{syncTrip()}catch(e){}
   try{render()}catch(e){}
   const CMX=conns(),OR=ordered();
@@ -366,7 +367,7 @@ function addLeg(q,pick,nm){const e=fdata.flights[fkey(q)];if(e&&e.legs&&e.legs.l
   if(!saved.length||!trip){trip={o:q.o,d:q.d,date:q.date,auto:true};sv('trip',trip)}
   saved.push(q);sv('flights',saved);rsel=null;lastq=null;syncTrip();$('fn').value='';fl();showRes();keyUi();const an=$('addn');an.innerHTML='Added '+nm+' \u00b7 '+q.o+' \u2192 '+q.d+' \u2713';an.style.color='#4ade80'}
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-leg]');if(b&&pend){const p=pend;pend=null;addLeg(p.q,p.L[+b.dataset.leg],p.nm)}});
-$('d0').onclick=()=>{day=0;fl()};$('d1').onclick=()=>{day=1;fl()};
+$('dsel').onchange=()=>{day=+$('dsel').value;fl()};
 $('look').onclick=()=>{let n='',o=$('fo').value.trim().toUpperCase().slice(0,3),dd=$('fd').value.trim().toUpperCase().slice(0,3),via=$('fv').value.trim().toUpperCase().slice(0,3);
   if(!o)o=(trip&&trip.o)||'RDU';if(!dd)dd=(trip&&trip.d)||'EWR';const date=(trip&&saved.length?trip.date:ymd(day));
   if(saved.length&&trip&&(trip.o!==o||trip.d!==dd)&&!n){trip.d=dd;trip.auto=false;sv('trip',trip)}
