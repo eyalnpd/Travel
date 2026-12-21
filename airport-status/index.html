@@ -76,6 +76,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div id="tpath"></div>
 <div id="shb"></div>
 <div id="saved"></div>
+<div id="wsec"></div>
 <div class="note" id="khint"></div>
 </div>
 <div id="v-air" hidden>
@@ -97,9 +98,11 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <label style="display:block;background:var(--card);border:1px solid #26335a;border-radius:12px;padding:8px 13px"><div style="font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:.5px">Flight number</div><input id="fn" autocomplete="off" inputmode="numeric" maxlength="4" placeholder="2407" style="width:100%;background:transparent;border:0;outline:0;color:var(--tx);font-size:20px;font-weight:700;padding:0"></label>
 <label style="display:block;background:var(--card);border:1px solid #26335a;border-radius:12px;padding:8px 13px;position:relative"><div style="font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:.5px">Day</div><select id="dsel" style="width:100%;background:transparent;border:0;outline:0;color:var(--tx);font-size:20px;font-weight:700;padding:0;appearance:none;-webkit-appearance:none"><option value="0">Today</option><option value="1">Tomorrow</option></select><span style="position:absolute;right:12px;bottom:10px;color:var(--mute);pointer-events:none">&#9662;</span></label>
 </div>
+<div style="display:flex;background:var(--card);border-radius:12px;padding:3px;margin-bottom:12px" id="wtog"><button data-wm="0" style="flex:1;border:0;border-radius:10px;padding:9px;font-size:14px;font-weight:700;background:transparent;color:var(--mute)">Add to my trip</button><button data-wm="1" style="flex:1;border:0;border-radius:10px;padding:9px;font-size:14px;font-weight:700;background:transparent;color:var(--mute)">Just watch</button></div>
 <button class="go" id="addf">+ Add flight</button>
 <div class="note" id="addn" style="margin-top:8px!important"></div>
 <div id="tsofar" style="margin-top:14px"></div>
+<div id="wlist"></div>
 <div style="border-top:1px solid #26335a;margin-top:14px;padding-top:12px;display:flex;justify-content:space-between;align-items:center;gap:10px"><div style="font-size:13px;color:var(--mute)">Don&rsquo;t know the flight number?</div><a href="#" id="rtog" style="font-size:13px;font-weight:700;color:#9db4ff;text-decoration:none;white-space:nowrap">Find flights by route &rsaquo;</a></div>
 <div id="rbox" hidden>
 <div class="lbl">From / to &middot; connecting through (optional)</div>
@@ -139,7 +142,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='v9.0 · Dec 20, 2026';
+const VERSION='v9.1 · Dec 20, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -148,7 +151,7 @@ const TABS=[['all','All'],['stop','Ground stop'],['gdp','Ground delay'],['delay'
 const ld=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
 const RELAY='https://travel-relay.eyal-6ba.workers.dev';
 const FOL=(()=>{try{const m=/[?&]f=([a-f0-9]{20})\b/.exec(location.search);if(m){localStorage.setItem('fol',m[1]);return m[1]}return localStorage.getItem('fol')||''}catch(e){return ''}})();
-const sv=(k,v)=>{if(FOL&&/^(flights|trip|fcache|rcache|marks)$/.test(k))return;try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}if((k==='flights'||k==='trip')&&window.syncSoon)window.syncSoon()};
+const sv=(k,v)=>{if(FOL&&/^(flights|trip|fcache|rcache|marks|watch)$/.test(k))return;try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}if((k==='flights'||k==='trip')&&window.syncSoon)window.syncSoon()};
 let marks=ld('marks',[]);let asOf='',hidden=ld('hidden',['TEB']),mine=ld('mine','RDU'),tab='all',items=[],ok=false;
 const txt=(el,t)=>(el.querySelector(t)?.textContent||'').trim();
 // Closures that only affect general aviation / military are not commercial
@@ -308,7 +311,7 @@ const AIR=[['UA','United','UAL','https://www.united.com/en/us/flightstatus'],['D
 const MORE=[['WN','Southwest','SWA'],['B6','JetBlue','JBU'],['AS','Alaska','ASA'],['NK','Spirit','NKS'],['F9','Frontier','FFT'],['G4','Allegiant','AAY'],['HA','Hawaiian','HAL'],['SY','Sun Country','SCX'],['AC','Air Canada','ACA'],['BA','British Airways','BAW'],['LH','Lufthansa','DLH'],['AF','Air France','AFR'],['KL','KLM','KLM'],['EK','Emirates','UAE'],['QR','Qatar','QTR'],['NZ','Air New Zealand','ANZ'],['AM','Aeromexico','AMX'],['AV','Avianca','AVA']];
 const DEF=['UA','DL','AA'];
 const ALL=AIR.concat(MORE),air=c=>ALL.find(a=>a[0]===c);
-let chips=ld('chips',['UA','DL','AA']),sel=ld('sel','UA'),day=0,saved=FOL?[]:ld('flights',[]);
+let chips=ld('chips',['UA','DL','AA']),sel=ld('sel','UA'),day=0,saved=FOL?[]:ld('flights',[]),watch=FOL?[]:ld('watch',[]),wmode=0;
 const ymd=o=>{const d=new Date();d.setDate(d.getDate()+o);return d.toISOString?new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,10):''};
 const lab=o=>{const d=new Date();d.setDate(d.getDate()+o);return d.toLocaleDateString([], {month:'short',day:'numeric'})};
 function links(c,n,o,d,dt){const a=air(c),f=c+n;const u=(c==='UA'&&o&&d&&dt)?`https://www.united.com/en/us/flightstatus/details/${n}/${dt}/${o}/${d}/UA`:(a[3]||'https://www.google.com/search?q='+encodeURIComponent('flight status '+f));
@@ -329,6 +332,14 @@ function fl(){
   const fst=q=>{const L=q.L;if(!L)return ['','#a6b3d6',false];const done=L.every(l=>l.in_a),l=L.find(l=>!l.in_a)||L[L.length-1];if(L.some(l=>l.cancelled))return ['Cancelled','#ff6b6b',false];if(done)return ['Landed','#4ade80',true];if(l.out_a)return ['In the air','#60a5fa',false];const dl=l.out_e&&l.out_s?Math.round((Date.parse(l.out_e)-Date.parse(l.out_s))/6e4):0;return dl>=15?['+'+dl+' min','#fbbf24',false]:['On time','#4ade80',false]};
   $('saved').innerHTML=OR.map((q,k)=>{const {x,i}=q,cn=CMX[fkey(x)],c=FCOL[k%FCOL.length],s=fst(q),fk=fkey(x),shut=s[2]&&!foldOpen[fk],la=q.L&&q.L[q.L.length-1];
     return `<div class="row" id="fc${k}" style="display:block;padding:0;overflow:hidden;border-left:4px solid ${c}${shut?';opacity:.65':''}"><div data-fold="${fk}" style="display:flex;align-items:center;gap:10px;background:${c}22;border-bottom:1px solid ${c}55;padding:9px 12px;cursor:pointer"><div style="flex:0 0 26px;height:26px;border-radius:50%;background:${c};color:#0b1220;font-weight:800;font-size:14px;display:flex;align-items:center;justify-content:center">${k+1}</div><div style="flex:1;min-width:0"><div style="font-size:17px;font-weight:800">${x.c} ${x.n}</div><div style="font-size:12px;color:var(--mute)">${(x.o||'?')+' \u2192 '+(x.d||'?')} \u00b7 ${x.date===ymd(0)?'today':x.date===ymd(1)?'tomorrow':x.date}</div></div>${s[0]?`<span style="font-size:12px;font-weight:700;color:${s[1]}">${s[0]}</span>`:''}${FOL?'':`<button class="x" data-del="${i}" aria-label="Remove from trip">\u00d7</button>`}</div>${shut?`<div data-fold="${fk}" style="padding:8px 12px;font-size:12px;color:var(--mute);display:flex;justify-content:space-between;cursor:pointer"><span>Landed${la&&la.in_a?' '+tm(la.in_a):''}. Tap to open details.</span><span>\u25be</span></div>`:`<div style="padding:12px 14px">${detail(x.c,x.n,x.date,x.o,x.d)}${links(x.c,x.n,x.o,x.d,x.date)}</div>`}</div>${cn&&!cn.done?`<div style="display:flex;flex-direction:column;align-items:center;margin:-10px 0 0"><div style="width:2px;height:10px;background:#34467a"></div><div style="padding:5px 14px;border-radius:99px;border:1px solid #34467a;background:#0f1730;font-size:12px;font-weight:700;color:${cn.cur<30?'#ff6b6b':cn.cur<45?'#fb923c':cn.orig-cn.cur>=20?'#fbbf24':'#4ade80'}">Connection at ${cn.at} \u00b7 ${cn.cur<0?'missed':mins(cn.cur)}${cn.cur!==cn.orig?', originally '+mins(cn.orig):''}</div><div style="width:2px;height:10px;background:#34467a"></div></div>`:''}`}).join('')+((!FOL&&OR.length&&OR.every(q=>q.L&&q.L.every(l=>l.in_a||l.cancelled)))?'<div class="row" style="display:block;text-align:center"><div style="font-weight:800;color:#4ade80">Trip complete</div><div class="d" style="margin:4px 0 10px">Every flight has landed.</div><button class="go" id="rmtrip" style="background:#22305a;color:#dfe7ff">Remove trip</button></div>':'')||(FOL?'<div class="empty">No flights in this shared trip right now.</div>':'<div class="empty">No trip yet.<br><a href="#" id="kgo" style="color:#9db4ff">Build your trip in Settings \u2699</a></div>');
+  {const kp=ymd(0),w0=watch.length;watch=watch.filter(x=>x.date>=kp);if(watch.length!==w0)sv('watch',watch);
+   document.querySelectorAll('#wtog [data-wm]').forEach(b=>{const on=+b.dataset.wm===wmode;b.style.background=on?'#26335a':'transparent';b.style.color=on?'#fff':'var(--mute)';b.style.boxShadow=on?'inset 0 0 0 1px #2b4fff':'none'});
+   const ab=$('addf');if(ab&&!ab.dataset.busy)ab.textContent=wmode?'+ Watch this flight':'+ Add flight';
+   const wt=x=>{const L=legsOf(x),l=L&&L[0];if(!l)return tm(x.dep)+' \u2192 '+tm(x.arr);if(l.in_a)return 'Landed '+tm(l.in_a);if(l.out_a)return 'Departed '+tm(l.out_a)+' \u00b7 lands '+tm(l.in_e||l.in_s);return 'Departs '+tm(l.out_e||l.out_s)+' \u00b7 arrives '+tm(l.in_e||l.in_s)};
+   const hd='<div style="display:flex;align-items:center;gap:8px;margin:14px 0 8px"><div class="lbl" style="margin:0">Also watching</div><div style="flex:1;height:1px;background:#26335a"></div></div>';
+   $('wsec').innerHTML=watch.length?hd+watch.map((x,wi)=>{const s=fst({L:legsOf(x)}),fk='w'+fkey(x),op=foldOpen[fk];
+     return `<div class="row" style="display:block;padding:0;overflow:hidden;border-left:4px solid #64748b"><div data-fold="${fk}" style="display:flex;align-items:center;gap:10px;padding:9px 12px;cursor:pointer"><div style="flex:1;min-width:0"><div style="font-size:15px;font-weight:800">${x.c} ${x.n} <span style="font-weight:600;color:var(--mute);font-size:13px">${x.o} \u2192 ${x.d}${x.date===ymd(1)?' \u00b7 tomorrow':''}</span></div><div class="d">${wt(x)}</div></div>${s[0]?`<span style="font-size:12px;font-weight:700;color:${s[1]}">${s[0]}</span>`:''}<button class="x" data-wdel="${wi}" aria-label="Stop watching">\u00d7</button></div>${op?`<div style="padding:4px 14px 12px;border-top:1px solid #26335a">${detail(x.c,x.n,x.date,x.o,x.d)}${links(x.c,x.n,x.o,x.d,x.date)}</div>`:''}</div>`}).join('')+'<div class="note" style="margin:0 0 10px">Separate from your trip. Not shared. Tap a row for details.</div>':'';
+   const wl=$('wlist');if(wl)wl.innerHTML=watch.length?'<div class="lbl">Also watching</div>'+watch.map((x,wi)=>`<div class="row" style="padding:9px 12px;border-left:4px solid #64748b"><div class="m"><div class="n">${x.c} ${x.n} \u00b7 ${x.o} \u2192 ${x.d}</div><div class="d">${wt(x)}</div></div><button class="x" data-wdel="${wi}" aria-label="Stop watching">\u00d7</button></div>`).join(''):''}
   const tn=$('trn');tn.textContent=saved.length||'';tn.classList.toggle('has',saved.length>0);
   const an=$('addn');if(an&&!pend)an.innerHTML='';
 }
@@ -356,17 +367,18 @@ $('rtog').onclick=e=>{e.preventDefault();const b=$('rbox');b.hidden=!b.hidden;$(
 $('addf').onclick=async()=>{const n=$('fn').value.replace(/\D/g,''),an=$('addn'),b=$('addf');const say=(t,c)=>{an.innerHTML=t;an.style.color=c||''};
   if(FOL){say('You are following someone else\u2019s trip. Stop following on the Trip tab to build your own.','#fbbf24');return}
   if(!n){say('Type the flight number first.','#ff8a8a');$('fn').focus();return}const date=ymd(day),q={c:sel,n,o:'',d:'',date},nm=sel+' '+n;
-  if(isT(sel,n,date)){say(nm+' is already in your trip.','#fbbf24');return}if(!live()){say(emsg('nokey'),'#ff8a8a');return}if(b.dataset.busy)return;
+  if(isT(sel,n,date)){say(nm+' is already in your trip.','#fbbf24');return}if(watch.some(x=>x.c===sel&&x.n===n&&x.date===date)){say('You are already watching '+nm+'.','#fbbf24');return}if(!live()){say(emsg('nokey'),'#ff8a8a');return}if(b.dataset.busy)return;
   b.dataset.busy='1';b.textContent='Looking up '+nm+'\u2026';say('');try{await fetchFlight(q,true)}catch(e){}delete b.dataset.busy;b.textContent='+ Add flight';
   const L=legsOf(q),e=fdata.flights[fkey(q)];if(!L){say(e&&e.error?esc(String(e.error)):'Could not find '+nm+' for '+(day?'tomorrow':'today')+'. Check the airline and the number.','#ff8a8a');return}
-  if(L.length>1){pend={q,L,nm};an.style.color='';an.innerHTML='<b style="color:#dfe7ff">'+nm+' has '+L.length+' flights that day. Which one?</b><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">'+L.map((l,k)=>`<button class="chip on" data-leg="${k}" style="background:#2b4fff;color:#fff;font-size:15px;padding:10px 16px">${l.from} \u2192 ${l.to}</button>`).join('')+'</div>';return}
-  addLeg(q,L[0],nm)};
+  if(L.length>1){pend={q,L,nm,w:wmode};an.style.color='';an.innerHTML='<b style="color:#dfe7ff">'+nm+' has '+L.length+' flights that day. Which one?</b><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">'+L.map((l,k)=>`<button class="chip on" data-leg="${k}" style="background:#2b4fff;color:#fff;font-size:15px;padding:10px 16px">${l.from} \u2192 ${l.to}</button>`).join('')+'</div>';return}
+  addLeg(q,L[0],nm,wmode)};
 let pend=null;
-function addLeg(q,pick,nm){const e=fdata.flights[fkey(q)];if(e&&e.legs&&e.legs.length>1){e.legs=[pick];sv('fcache',fdata.flights)}
+function addLeg(q,pick,nm,w){const e=fdata.flights[fkey(q)];if(e&&e.legs&&e.legs.length>1){e.legs=[pick];sv('fcache',fdata.flights)}
   q.o=pick.from;q.d=pick.to;q.dep=pick.out_s||'';q.arr=pick.in_s||'';
+  if(w){watch.push(q);sv('watch',watch);$('fn').value='';fl();keyUi();const a2=$('addn');a2.innerHTML='Watching '+nm+' \u00b7 '+q.o+' \u2192 '+q.d+' \u2713';a2.style.color='#4ade80';return}
   if(!saved.length||!trip){trip={o:q.o,d:q.d,date:q.date,auto:true};sv('trip',trip)}
   saved.push(q);sv('flights',saved);rsel=null;lastq=null;syncTrip();$('fn').value='';fl();showRes();keyUi();const an=$('addn');an.innerHTML='Added '+nm+' \u00b7 '+q.o+' \u2192 '+q.d+' \u2713';an.style.color='#4ade80'}
-document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-leg]');if(b&&pend){const p=pend;pend=null;addLeg(p.q,p.L[+b.dataset.leg],p.nm)}});
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-leg]');if(b&&pend){const p=pend;pend=null;addLeg(p.q,p.L[+b.dataset.leg],p.nm,p.w)}});
 $('dsel').onchange=()=>{day=+$('dsel').value;fl()};
 $('look').onclick=()=>{let n='',o=$('fo').value.trim().toUpperCase().slice(0,3),dd=$('fd').value.trim().toUpperCase().slice(0,3),via=$('fv').value.trim().toUpperCase().slice(0,3);
   if(!o)o=(trip&&trip.o)||'RDU';if(!dd)dd=(trip&&trip.d)||'EWR';const date=(trip&&saved.length?trip.date:ymd(day));
@@ -544,6 +556,8 @@ const foldOpen={};
 document.addEventListener('click',e=>{const b=e.target;if(b.id!=='rmtrip')return;if(!b.dataset.arm){b.dataset.arm='1';b.textContent='Tap again to remove';b.style.background='#c4271f';b.style.color='#fff';return}
   saved=[];trip=null;fdata.flights={};rdata.routes={};rsel=null;lastq=null;sv('trip',null);sv('flights',saved);sv('fcache',{});sv('rcache',{});lss('shared','');$('trsub').textContent='One flight or several legs';fl();showRes()});
 document.addEventListener('click',async e=>{const t=e.target;
+  const wd=t.closest&&t.closest('[data-wdel]');if(wd){watch.splice(+wd.dataset.wdel,1);sv('watch',watch);fl();return}
+  const wm=t.closest&&t.closest('[data-wm]');if(wm){wmode=+wm.dataset.wm;fl();return}
   const fo=t.closest&&t.closest('[data-fold]');if(fo&&!t.closest('[data-del]')){foldOpen[fo.dataset.fold]=!foldOpen[fo.dataset.fold];fl();return}
   if(t.id==='folx'){e.preventDefault();lss('fol','');location.href=location.pathname;return}
   if(t.id==='shr'){e.preventDefault();const n=$('shn');try{await syncPush(true);const j=await rcall('/share',{});lss('shared','1');const txt='Follow my trip live in Travel Status: '+j.link;if(navigator.share){try{await navigator.share({text:txt})}catch(er){}}else{try{await navigator.clipboard.writeText(j.link)}catch(er){}}shareUi();$('shn').innerHTML='Anyone with the link can watch this trip, view only. <span style="word-break:break-all">'+esc(j.link)+'</span> <a href="#" id="shx" style="color:#9db4ff">Stop sharing</a>'}catch(er){if(n)n.innerHTML='<span style="color:#ff8a8a">'+esc(emsg(er))+'</span>'}return}
@@ -604,7 +618,7 @@ function showRes(){if(rsel){showRoute();return}if(!lastq||isT(lastq.c,lastq.n,la
   $('res').innerHTML=`<div class="row" style="display:block"><div style="display:flex;justify-content:space-between;align-items:center"><div><div class="c" style="width:auto">${q.c} ${q.n}</div><div class="d">${q.date===ymd(0)?'Today':q.date===ymd(1)?'Tomorrow':q.date}</div></div><button class="tk" style="border:0;margin:0;background:#2b4fff;color:#fff" data-tk="${q.c}|${q.n}|${q.o||''}|${q.d||''}|${q.date}">\u2606 Add to trip</button></div>${detail(q.c,q.n,q.date,q.o,q.d)}${links(q.c,q.n,q.o,q.d,q.date)}</div>`}
 async function loadFlights(force){if(busy)return;busy=true;const b=$('frf');if(b)b.textContent='\u21bb Updating\u2026';
   try{const keep=ymd(-1);Object.keys(fdata.flights).forEach(k=>{if(k.split('_')[1]<keep)delete fdata.flights[k]});
-    if(live())for(const x of saved){if(x.date===ymd(0)||x.date===ymd(1))await fetchFlight(x,force===true)}}catch(e){}
+    if(live())for(const x of saved.concat(watch)){if(x.date===ymd(0)||x.date===ymd(1))await fetchFlight(x,force===true)}}catch(e){}
   busy=false;if(b)b.textContent='\u21bb Refresh';fl();showRes();keyUi();const ts=$('trsub');if(ts&&live()&&saved.length){const bad=saved.some(x=>{const e=fdata.flights[x.c+x.n+'_'+x.date];return e&&(e.warn||e.error)});ts.textContent=(bad?'Update failed ':'Updated ')+new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});ts.style.color=bad?'#ff8a8a':''}}
 function showRoute(){const {o,d,date}=rsel;const e=rdata&&rdata.routes&&rdata.routes[o+'-'+d+'_'+date];const ll=lastLeg(),prevArr=ll&&legEnd(ll)===o?(ll.L?arrT(ll.L[ll.L.length-1]):Date.parse(ll.x.arr)):null;
   const fa=`https://www.flightaware.com/live/findflight?origin=K${o}&destination=K${d}`;
