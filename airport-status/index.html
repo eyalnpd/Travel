@@ -142,7 +142,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='v9.4 · Dec 21, 2026';
+const VERSION='v9.5 · Dec 21, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -586,10 +586,10 @@ function peopleUi(){const b=$('people');if(!b||!ocode)return;const P=ppl||[],nb=
   if(pmsg)h+=`<div class="note" style="color:#ff8a8a">${esc(pmsg)}</div>`;
   if(ptot)h+=`<div class="row" style="display:block;margin-top:10px;padding:10px 14px;font-size:13px;color:#a6b3d6"><b style="color:#dfe7ff">Everyone, today:</b> ${ptot.todayCalls} ${ptot.todayCalls===1?'call':'calls'} \u00b7 ${ptot.todayUnits} units<br><b style="color:#dfe7ff">Everyone, all time:</b> ${ptot.calls} ${ptot.calls===1?'call':'calls'} \u00b7 ${ptot.units} units</div>`;
   h+='<div style="margin-top:12px">'+P.map(p=>{const acts=(p.acts||[]).slice(0,3).map(a=>`<div style="font-size:12px;color:#a6b3d6">${ago(a.t).replace(/^Today /,'')} \u00b7 ${esc(a.a)}</div>`).join('');
-    const sub=p.blocked?`<b style="color:#fbbf24">${ago(p.last)||'Never used'}</b> \u00b7 blocked ${ago(p.blockedAt)}`:p.opened?`<b style="color:${ago(p.last)==='Now'?'#4ade80':'#dfe7ff'}">${ago(p.last)}</b> \u00b7 ${p.units} units today`:`<b>Not opened yet</b> \u00b7 invited ${ago(p.made)}`;
+    const sub=p.blocked?`<b style="color:#fbbf24">${ago(p.last)||'Never used'}</b> \u00b7 blocked ${ago(p.blockedAt)}`:p.opened?`<b style="color:${ago(p.last)==='Now'?'#4ade80':'#dfe7ff'}">${ago(p.last)}</b> \u00b7 ${p.units}${p.owner?'':' of '+p.cap} units today`:`<b>Not opened yet</b> \u00b7 invited ${ago(p.made)}`;
     const btn=p.owner?'<span style="font-size:11px;color:#93a0c4;font-weight:700;letter-spacing:.5px">OWNER</span>':p.blocked?`<button class="chip" data-blk="${p.id}|0" style="background:#1f7a3a;color:#fff">Unblock</button>`:`<button class="chip" data-blk="${p.id}|1" style="border:1px solid #ff6b6b;color:#ff6b6b;background:transparent">Block</button>`;
-    return `<div class="row" style="display:block${p.blocked?';opacity:.7':''}"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px"><div><div style="font-size:17px;font-weight:800">${esc(p.name)}${p.owner?' (you)':''}${p.blocked?' <span style="font-size:11px;color:#ff6b6b">BLOCKED</span>':''}</div><div style="font-size:12px;color:#93a0c4">${sub}</div></div>${btn}</div>${acts}</div>`}).join('')+'</div>';
-  h+='<div class="note">Block stops live flight data for that person at once. Unblock restores it. Only you see this list.</div>';b.innerHTML=h}
+    return `<div class="row" style="display:block${p.blocked?';opacity:.7':''}"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px"><div><div style="font-size:17px;font-weight:800">${esc(p.name)}${p.owner?' (you)':''}${p.blocked?' <span style="font-size:11px;color:#ff6b6b">BLOCKED</span>':''}</div><div style="font-size:12px;color:#93a0c4">${sub}</div></div>${btn}</div>${acts}${p.owner?'':`<div style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:#93a0c4">Daily limit <select data-cap="${p.id}" style="background:#141d33;color:#eef2ff;border:1px solid #26335a;border-radius:8px;padding:5px 8px;font-size:13px">${[...new Set([20,40,80,150,300,1000,p.cap])].sort((a,b)=>a-b).map(c=>`<option value="${c}"${c===p.cap?' selected':''}>${c} units</option>`).join('')}</select></div>`}</div>`}).join('')+'</div>';
+  h+='<div class="note">Block stops live flight data for that person at once. Unblock restores it. The daily limit resets at midnight Eastern. Only you see this list.</div>';b.innerHTML=h}
 async function verCheck(){try{const r=await fetch('sw.js?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const m=/apt-(v[\d.]+)/.exec(await r.text());const cur=VERSION.split(' ')[0];if(m&&m[1]!==cur){$('upd').hidden=false;$('upd').style.display='block';$('upd').textContent='New version '+m[1]+' is ready \u00b7 tap to update'}}catch(e){}}
 document.addEventListener('click',e=>{if(e.target.id==='gotr'){e.preventDefault();document.querySelector('.seg [data-v=tr]').click()}if(e.target.closest('#kgo')){e.preventDefault();if(FOL)return;document.querySelector('.seg [data-v=set]').click()}});
 let trip=FOL?null:ld('trip',null);
@@ -773,6 +773,7 @@ $('unsave').onclick=async()=>{const b=$('unsave');if(await setName($('unm').valu
 $('isave').onclick=async()=>{const v=$('icode').value.trim().toLowerCase().replace(/^.*[?&]i=/,''),r=$('rst');if(!/^[a-f0-9]{20}$/.test(v)){r.innerHTML='<span style="color:#ff8a8a">That does not look like an invite code. It is 20 letters and numbers.</span>';return}
   try{await rcall('/join',{name:uname||'Guest'},{'x-user':v});uid=v;lss('uid',v);blocked=false;$('icode').value='';keyUi();await syncPull();loadFlights(true)}catch(e){r.innerHTML='<span style="color:#ff8a8a">'+esc(emsg(e))+'</span>'}};
 $('ounl').onclick=async()=>{const v=$('oin').value.trim(),o=$('ost');if(!v)return;o.textContent='Checking\u2026';try{await rcall('/me',null,{'x-owner':v});ocode=v;lss('ocode',v);$('oin').value='';o.textContent='Only for the person who runs this app.';blocked=false;if(uname)rcall('/join',{name:uname}).catch(()=>{});keyUi();await loadPeople();await syncPull();loadFlights(true)}catch(e){o.innerHTML='<span style="color:#ff8a8a">'+esc(emsg(e))+'</span>'}};
+$('people').addEventListener('change',async e=>{const c=e.target.dataset&&e.target.dataset.cap;if(!c)return;try{await rcall('/admin/cap',{id:c,cap:+e.target.value});pmsg=''}catch(er){pmsg=emsg(er)}loadPeople()});
 $('people').addEventListener('click',async e=>{const t=e.target;if(t.id==='prf'){t.textContent='\u2026';await loadPeople();return}
   if(t.id==='olock'){ocode='';lss('ocode','');ppl=null;inv=null;keyUi();return}
   if(t.id==='iadd'){inv=1;peopleUi();$('inm').focus();return}
@@ -782,7 +783,7 @@ $('people').addEventListener('click',async e=>{const t=e.target;if(t.id==='prf')
   if(t.id==='icopy'){try{await navigator.clipboard.writeText(inv.link);t.textContent='Copied \u2713'}catch(er){}return}
   const k=t.dataset&&t.dataset.blk;if(k){const [id,on]=k.split('|');t.textContent='\u2026';try{await rcall('/admin/block',{id,blocked:on==='1'});pmsg=''}catch(er){pmsg=emsg(er)}loadPeople()}});
 document.querySelector('.seg [data-v=set]').addEventListener('click',()=>{if(ocode)loadPeople()});
-setInterval(()=>{if(ocode&&!document.hidden&&!$('v-set').hidden&&inv!==1)loadPeople()},20000);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ocode&&!$('v-set').hidden)loadPeople()});
+setInterval(()=>{if(ocode&&!document.hidden&&!$('v-set').hidden&&inv!==1&&!(document.activeElement&&document.activeElement.dataset&&document.activeElement.dataset.cap))loadPeople()},20000);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ocode&&!$('v-set').hidden)loadPeople()});
 if(FOL){$('segset').style.display='none';folLoad()}else syncPull();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncPull()});
 if(relayOn()&&!FOL)rcall('/me').then(j=>{if(j.name&&!uname&&j.name!=='Owner'){uname=j.name;lss('uname',uname)}else if(uname&&j.name!==uname){rcall('/join',{name:uname}).catch(()=>{})}keyUi()}).catch(()=>keyUi());

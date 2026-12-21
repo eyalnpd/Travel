@@ -3,7 +3,8 @@
 const APP = "https://eyalnpd.github.io/Travel/airport-status/";
 const ORIGINS = ["https://eyalnpd.github.io"];
 const UP = "https://prod.api.market/api/v1/aedbx/aerodatabox";
-const DAY_CAP = 80; // flight data units one person may use per day
+const DAY_CAP = 80; // default flight data units one person may use per day; the owner can change it per person
+const capOf = (u) => (Number.isFinite(u.cap) ? u.cap : DAY_CAP);
 const OK_PATH = /^\/(flights\/(number|reg|airports\/iata)|airports\/iata)\/[A-Za-z0-9\-\/:.]+$/;
 
 export function cors(req) {
@@ -90,7 +91,7 @@ export async function handle(req, env, st) {
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 6, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 7, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
   if (p === "/cron") {
     if (!env.OWNER_CODE || req.headers.get("x-internal") !== env.OWNER_CODE) return J({ error: "notfound" }, 404);
     await faaPull(st, "events");
@@ -153,7 +154,7 @@ export async function handle(req, env, st) {
   if (p === "/me") {
     note(u, "opened the app", 0, now);
     await st.put("u:" + id, u);
-    return J({ ok: true, name: u.name, owner, units: u.units || 0, cap: DAY_CAP });
+    return J({ ok: true, name: u.name, owner, units: u.units || 0, cap: capOf(u) });
   }
   if (p === "/join" && req.method === "POST") {
     const n = String(body.name || "").replace(/[<>]/g, "").trim().slice(0, 30);
@@ -167,7 +168,7 @@ export async function handle(req, env, st) {
     const path = p.slice(4);
     if (!OK_PATH.test(path) || path.includes("..")) return J({ error: "path", message: "Not allowed" }, 400);
     const c = cost(path);
-    if (u.day === day(now) && !owner && (u.units || 0) + c > DAY_CAP) return J({ error: "cap", message: "Daily limit reached. Try again tomorrow." }, 429);
+    if (u.day === day(now) && !owner && (u.units || 0) + c > capOf(u)) return J({ error: "cap", message: "Daily limit reached. Try again tomorrow." }, 429);
     const ck = path + url.search, hit = cget(ck, ttl(path));
     if (hit) {
       note(u, what(path), 0, now);
@@ -205,7 +206,7 @@ export async function handle(req, env, st) {
       const d = day(now - i * 86400000), k = "h:" + X + ":" + o + ":" + d;
       let v = await st.get(k);
       if (!v) {
-        if (!owner && u.day === day(now) && (u.units || 0) + 2 > DAY_CAP) break;
+        if (!owner && u.day === day(now) && (u.units || 0) + 2 > capOf(u)) break;
         if (out.some((x) => x.fresh)) await new Promise((z) => setTimeout(z, 1200));
         const r = await fetch(UP + "/flights/number/" + X + "/" + d, { headers: { "x-api-market-key": env.FLIGHT_KEY, accept: "application/json" } });
         if (!r.ok && r.status !== 204 && r.status !== 404) { await addTotal(st, now, 2, false); break; }
@@ -231,7 +232,7 @@ export async function handle(req, env, st) {
     await st.put("u:owner", u);
     const m = await st.list({ prefix: "u:" });
     const out = [];
-    for (const [k, v] of m) out.push({ id: k.slice(2), name: v.name, owner: !!v.owner, blocked: !!v.blocked, blockedAt: v.blockedAt || null, made: v.made, opened: v.opened || null, last: v.last || null, units: v.day === day(now) ? v.units || 0 : 0, acts: v.acts || [] });
+    for (const [k, v] of m) out.push({ id: k.slice(2), name: v.name, owner: !!v.owner, blocked: !!v.blocked, blockedAt: v.blockedAt || null, made: v.made, opened: v.opened || null, last: v.last || null, units: v.day === day(now) ? v.units || 0 : 0, cap: capOf(v), acts: v.acts || [] });
     out.sort((a, b) => (b.owner - a.owner) || ((b.last || 0) - (a.last || 0)));
     const tt = (await st.get("tot")) || { calls: 0, units: 0, day: "", dcalls: 0, dunits: 0, since: now };
     const td = tt.day === day(now);
@@ -245,6 +246,15 @@ export async function handle(req, env, st) {
     const nid = crypto.randomUUID().replace(/-/g, "").slice(0, 20);
     await st.put("u:" + nid, { name: n, made: now });
     return J({ ok: true, id: nid, name: n, link: APP + "?i=" + nid });
+  }
+  if (p === "/admin/cap") {
+    const t = await st.get("u:" + String(body.id || ""));
+    if (!t || body.id === "owner") return J({ error: "missing", message: "Person not found" }, 404);
+    const c = Math.round(Number(body.cap));
+    if (!Number.isFinite(c) || c < 0 || c > 5000) return J({ error: "cap", message: "Limit must be between 0 and 5000" }, 400);
+    t.cap = c;
+    await st.put("u:" + body.id, t);
+    return J({ ok: true, cap: c });
   }
   if (p === "/admin/block" || p === "/admin/remove") {
     const tid = String(body.id || "");
