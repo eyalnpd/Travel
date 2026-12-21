@@ -55,7 +55,7 @@ export async function handle(req, env, st) {
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 3, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 4, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY });
   if (!env.OWNER_CODE || !env.FLIGHT_KEY) return J({ error: "setup", message: "Relay is not set up yet" }, 503);
 
   // who is asking
@@ -100,6 +100,11 @@ export async function handle(req, env, st) {
     const txt = await r.text();
     note(u, what(path), r.ok ? c : 0, now);
     await st.put("u:" + id, u);
+    const tt = (await st.get("tot")) || { calls: 0, units: 0, day: "", dcalls: 0, dunits: 0, since: now };
+    if (tt.day !== day(now)) { tt.day = day(now); tt.dcalls = 0; tt.dunits = 0; }
+    tt.calls++; tt.dcalls++;
+    if (r.ok) { tt.units += c; tt.dunits += c; }
+    await st.put("tot", tt);
     return new Response(txt, { status: r.status, headers: { ...H, "content-type": r.headers.get("content-type") || "application/json", "cache-control": "no-store" } });
   }
 
@@ -112,7 +117,9 @@ export async function handle(req, env, st) {
     const out = [];
     for (const [k, v] of m) out.push({ id: k.slice(2), name: v.name, owner: !!v.owner, blocked: !!v.blocked, blockedAt: v.blockedAt || null, made: v.made, opened: v.opened || null, last: v.last || null, units: v.day === day(now) ? v.units || 0 : 0, acts: v.acts || [] });
     out.sort((a, b) => (b.owner - a.owner) || ((b.last || 0) - (a.last || 0)));
-    return J({ ok: true, people: out, cap: DAY_CAP });
+    const tt = (await st.get("tot")) || { calls: 0, units: 0, day: "", dcalls: 0, dunits: 0, since: now };
+    const td = tt.day === day(now);
+    return J({ ok: true, people: out, cap: DAY_CAP, total: { calls: tt.calls, units: tt.units, todayCalls: td ? tt.dcalls : 0, todayUnits: td ? tt.dunits : 0, since: tt.since } });
   }
   if (req.method !== "POST") return J({ error: "notfound" }, 404);
   if (p === "/admin/invite") {
