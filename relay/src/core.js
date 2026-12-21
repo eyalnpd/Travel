@@ -85,18 +85,163 @@ async function addTotal(st, now, c, ok) {
   await st.put("tot", tt);
 }
 
+// ---- notifications (web push with no payload; the phone asks the relay what to show)
+const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const PUSH_OK = /^https:\/\/([a-z0-9-]+\.)*(push\.apple\.com|fcm\.googleapis\.com|push\.services\.mozilla\.com|notify\.windows\.com)\//;
+const alertsOn = (u, id) => (u.alerts === undefined ? id === "owner" : !!u.alerts);
+async function vapid(st) {
+  let v = await st.get("vapid");
+  if (!v) {
+    const kp = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+    v = { pub: b64u(await crypto.subtle.exportKey("raw", kp.publicKey)), jwk: await crypto.subtle.exportKey("jwk", kp.privateKey) };
+    await st.put("vapid", v);
+  }
+  return v;
+}
+async function sendPush(st, endpoint) {
+  const v = await vapid(st);
+  const key = await crypto.subtle.importKey("jwk", v.jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const enc = (o) => b64u(new TextEncoder().encode(JSON.stringify(o)));
+  const unsigned = enc({ typ: "JWT", alg: "ES256" }) + "." + enc({ aud: new URL(endpoint).origin, exp: Math.floor(Date.now() / 1000) + 43200, sub: APP });
+  const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, new TextEncoder().encode(unsigned));
+  const r = await fetch(endpoint, { method: "POST", headers: { TTL: "3600", Urgency: "high", Authorization: "vapid t=" + unsigned + "." + b64u(sig) + ", k=" + v.pub } });
+  return r.status;
+}
+// queue a message for every phone of this person and wake the phones. Returns true if the person record changed.
+async function notify(st, u, title, body, now) {
+  let changed = false;
+  for (const ep of (u.push || []).slice()) {
+    const h = await sha(ep);
+    const q = ((await st.get("pm:" + h)) || []).filter((m) => now - m.t < 6 * 3600000);
+    q.push({ title, body, t: now });
+    await st.put("pm:" + h, q.slice(-5));
+    let code = 0;
+    try { code = await sendPush(st, ep); } catch (e) {}
+    u.pushLast = { at: now, code };
+    changed = true;
+    if (code === 404 || code === 410) { u.push = u.push.filter((x) => x !== ep); await st.delete("pm:" + h); }
+  }
+  return changed;
+}
+function faaState(ev) {
+  const m = {};
+  for (const a of Array.isArray(ev) ? ev : []) {
+    const parts = [], keys = [];
+    if (a.groundStop) { keys.push("gs"); parts.push("Ground stop" + (a.groundStop.impactingCondition ? " (" + a.groundStop.impactingCondition + ")" : "")); }
+    if (a.groundDelay) { keys.push("gd"); parts.push("Ground delay program" + (a.groundDelay.impactingCondition ? " (" + a.groundDelay.impactingCondition + ")" : "")); }
+    if (a.departureDelay) { keys.push("dd"); parts.push("Departure delays"); }
+    if (a.arrivalDelay) { keys.push("ad"); parts.push("Arrival delays"); }
+    if (keys.length) m[a.airportId] = { key: keys.join("+"), text: parts.join(", ") };
+  }
+  return m;
+}
+const t12 = (o) => { const m = /(\d\d):(\d\d)/.exec(((o && o.local) || "").split(" ")[1] || ""); if (!m) return ""; const h = +m[1]; return ((h + 11) % 12) + 1 + ":" + m[2] + (h < 12 ? " AM" : " PM"); };
+const fk = (f) => f.c + f.n + "_" + f.date;
+async function runAlerts(env, st, now) {
+  const evb = MEM.get("faa:events");
+  let fs = null;
+  if (evb && now - evb.at < 600000) { try { fs = faaState(JSON.parse(evb.body)); } catch (e) {} }
+  const users = await st.list({ prefix: "u:" });
+  let budget = 3;
+  for (const [k, u] of users) {
+    const id = k.slice(2);
+    if (u.blocked || !(u.push && u.push.length)) continue;
+    const tr = await st.get("t:" + id);
+    const flights = ((tr && tr.flights) || []).slice().sort((a, b) => (a.dep || a.date) < (b.dep || b.date) ? -1 : 1);
+    const A = (await st.get("a:" + id)) || {};
+    let aDirty = false, uDirty = false;
+    const msgs = [];
+    for (const key of Object.keys(A)) if (!flights.some((f) => fk(f) === key)) { delete A[key]; aDirty = true; }
+    // FAA status at the airports still ahead on this trip (free, for everyone)
+    if (fs) {
+      const aps = new Set();
+      for (const f of flights) {
+        const dep = Date.parse(f.dep) || 0, arr = Date.parse(f.arr) || 0, s = A[fk(f)] || {};
+        const near = dep ? now > dep - 24 * 3600000 : f.date === day(now);
+        if (!near || s.cancelled) continue;
+        if (f.o && !s.depd && (!dep || now < dep + 3 * 3600000)) aps.add(f.o);
+        if (f.d && (arr ? now < (s.arrE || arr) + 3600000 : true)) aps.add(f.d);
+      }
+      const prev = u.faa || {}, next = {};
+      for (const ap of aps) {
+        const cur = fs[ap] ? fs[ap].key : "";
+        if (cur) next[ap] = cur;
+        if (cur !== (prev[ap] || "")) msgs.push(["FAA: " + ap, cur ? fs[ap].text : "Back to normal"]);
+      }
+      if (JSON.stringify(prev) !== JSON.stringify(next)) { u.faa = next; uDirty = true; }
+    }
+    // flight checks (cost units): only when the owner switched them on for this person,
+    // and never while one of their flights is in the air
+    const flying = flights.some((f) => { const s = A[fk(f)]; return s && s.depd && now < (s.arrE || 0); });
+    if (alertsOn(u, id) && !flying) {
+      for (const f of flights) {
+        if (budget <= 0) break;
+        const key = fk(f), s = A[key] || {}, dep = Date.parse(f.dep) || 0;
+        if (s.depd || s.cancelled || !dep) continue;
+        const h = ((s.nDep || dep) - now) / 3600000;
+        if (h > 24 || now > dep + 8 * 3600000) continue;
+        const iv = h > 6 ? 60 : h > 2 ? 15 : 10;
+        if (now - (s.t || 0) < iv * 60000) continue;
+        if (id !== "owner" && u.day === day(now) && (u.units || 0) + 2 > capOf(u)) break;
+        budget--;
+        const path = "/flights/number/" + f.c + f.n + "/" + f.date, qs = "?dateLocalRole=Both";
+        let list = null;
+        try {
+          const r = await fetch(UP + path + qs, { headers: { "x-api-market-key": env.FLIGHT_KEY, accept: "application/json" } });
+          const txt = await r.text();
+          await addTotal(st, now, 2, r.ok);
+          if (r.ok) { cset(path + qs, { status: 200, body: txt, ct: "application/json" }); list = JSON.parse(txt); note(u, "alert check " + f.c + f.n, 2, now); uDirty = true; }
+        } catch (e) {}
+        s.t = now; A[key] = s; aDirty = true;
+        if (!Array.isArray(list)) continue;
+        let L = list.filter((x) => !x.isCargo && x.departure && x.arrival && (x.departure.airport || {}).iata === f.o && (x.arrival.airport || {}).iata === f.d);
+        const ex = L.filter((x) => utc(x.departure.scheduledTime) === dep);
+        const x = ex[0] || L[0];
+        if (!x) continue;
+        const nm = f.c + " " + f.n, D = x.departure, R = x.arrival, st0 = (x.status || "").replace(/ /g, "");
+        const sch = utc(D.scheduledTime) || dep, depE = utc(D.revisedTime) || sch;
+        s.arrE = utc(R.revisedTime) || utc(R.scheduledTime) || Date.parse(f.arr) || 0;
+        if (/^Cancel/.test(st0)) { if (!s.cancelled) msgs.push([nm + " cancelled", f.o + " to " + f.d]); s.cancelled = true; continue; }
+        if (["Departed", "EnRoute", "Approaching", "Arrived", "Diverted"].includes(st0)) { s.depd = true; continue; }
+        const base = s.nDep || sch;
+        if (Math.abs(depE - base) >= 10 * 60000) {
+          const d = Math.round((depE - sch) / 60000);
+          msgs.push([nm + (d >= 10 ? " delayed" : " time changed"), "Now departs " + f.o + " " + t12(D.revisedTime || D.scheduledTime) + (d ? " (" + (d > 0 ? "+" : "\u2212") + Math.abs(d) + " min)" : " (back on schedule)")]);
+          s.nDep = depE;
+        }
+        if (D.gate && D.gate !== s.gate) { if (s.seen) msgs.push([nm + (s.gate ? " gate changed" : " gate assigned"), (s.gate ? s.gate + " \u2192 " : "Gate ") + D.gate + " at " + f.o]); s.gate = D.gate; }
+        s.seen = true;
+      }
+      // connections getting tight
+      for (let i = 0; i + 1 < flights.length; i++) {
+        const a = flights[i], b = flights[i + 1], sa = A[fk(a)] || {}, sb = A[fk(b)] || {};
+        if (a.d !== b.o || sb.depd || sa.cancelled || sb.cancelled || !sa.seen) continue;
+        const arr = sa.arrE || Date.parse(a.arr) || 0, dp = sb.nDep || Date.parse(b.dep) || 0;
+        if (!arr || !dp) continue;
+        const m = Math.round((dp - arr) / 60000), tight = m < 45;
+        if (tight && !sa.tight) msgs.push(["Tight connection at " + a.d, m < 0 ? "You would land after " + b.c + " " + b.n + " departs" : m + " min between " + a.c + " " + a.n + " and " + b.c + " " + b.n]);
+        if (tight !== !!sa.tight) { sa.tight = tight; A[fk(a)] = sa; aDirty = true; }
+      }
+    }
+    for (const m of msgs.slice(0, 4)) { if (await notify(st, u, m[0], m[1], now)) uDirty = true; }
+    if (aDirty) await st.put("a:" + id, A);
+    if (uDirty) await st.put(k, u);
+  }
+}
+
 export async function handle(req, env, st) {
   const H = cors(req);
   const J = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...H, "content-type": "application/json", "cache-control": "no-store" } });
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 7, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 8, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
   if (p === "/cron") {
     if (!env.OWNER_CODE || req.headers.get("x-internal") !== env.OWNER_CODE) return J({ error: "notfound" }, 404);
     await faaPull(st, "events");
     const o = MEM.get("faa:ops");
     if (!o || now - o.at > 600000) await faaPull(st, "ops");
+    try { await runAlerts(env, st, now); } catch (e) { await st.put("alerterr", { at: now, err: String(e).slice(0, 200) }); }
     return J({ ok: true });
   }
   if (p === "/faa/events" || p === "/faa/ops") {
@@ -104,6 +249,14 @@ export async function handle(req, env, st) {
     let v = MEM.get(k) || (await st.get(k));
     if (!v || now - v.at > 900000) return J({ error: "stale", message: "No fresh FAA data" }, 503);
     return new Response(v.body, { headers: { ...H, "content-type": "application/json", "cache-control": "no-store", "x-updated": String(v.at) } });
+  }
+  if (p === "/push/key") return J({ ok: true, key: (await vapid(st)).pub });
+  if (p === "/push/next") {
+    const h = (url.searchParams.get("e") || "").toLowerCase();
+    if (!/^[a-f0-9]{64}$/.test(h)) return J({ messages: [] });
+    const q = (await st.get("pm:" + h)) || [];
+    if (q.length) await st.delete("pm:" + h);
+    return J({ messages: q });
   }
   if (!env.OWNER_CODE || !env.FLIGHT_KEY) return J({ error: "setup", message: "Relay is not set up yet" }, 503);
 
@@ -154,7 +307,7 @@ export async function handle(req, env, st) {
   if (p === "/me") {
     note(u, "opened the app", 0, now);
     await st.put("u:" + id, u);
-    return J({ ok: true, name: u.name, owner, units: u.units || 0, cap: capOf(u) });
+    return J({ ok: true, name: u.name, owner, units: u.units || 0, cap: capOf(u), alerts: alertsOn(u, id), phones: (u.push || []).length });
   }
   if (p === "/join" && req.method === "POST") {
     const n = String(body.name || "").replace(/[<>]/g, "").trim().slice(0, 30);
@@ -183,6 +336,20 @@ export async function handle(req, env, st) {
     await st.put("u:" + id, u);
     await addTotal(st, now, c, r.ok);
     return new Response(r.status === 204 ? null : txt, { status: r.status, headers: { ...H, "content-type": ct, "cache-control": "no-store" } });
+  }
+  if (p === "/push/sub" && req.method === "POST") {
+    const ep = String(body.endpoint || "");
+    if (!PUSH_OK.test(ep) || ep.length > 600) return J({ error: "push", message: "This phone's notification address was not accepted" }, 400);
+    u.push = (u.push || []).filter((x) => x !== ep);
+    if (!body.off) { u.push.push(ep); u.push = u.push.slice(-5); delete u.faa; }
+    await st.put("u:" + id, u);
+    return J({ ok: true, phones: u.push.length, alerts: alertsOn(u, id) });
+  }
+  if (p === "/push/test" && req.method === "POST") {
+    if (!(u.push || []).length) return J({ error: "push", message: "Notifications are not turned on for this phone yet" }, 400);
+    await notify(st, u, "Travel Status", "Test notification. Alerts are working on this phone.", now);
+    await st.put("u:" + id, u);
+    return J({ ok: true, code: (u.pushLast || {}).code || 0, phones: (u.push || []).length });
   }
   if (p === "/trip") {
     if (req.method === "GET") return J({ ok: true, ...((await st.get("t:" + id)) || { flights: [], trip: null, ts: 0 }) });
@@ -232,7 +399,7 @@ export async function handle(req, env, st) {
     await st.put("u:owner", u);
     const m = await st.list({ prefix: "u:" });
     const out = [];
-    for (const [k, v] of m) out.push({ id: k.slice(2), name: v.name, owner: !!v.owner, blocked: !!v.blocked, blockedAt: v.blockedAt || null, made: v.made, opened: v.opened || null, last: v.last || null, units: v.day === day(now) ? v.units || 0 : 0, cap: capOf(v), acts: v.acts || [] });
+    for (const [k, v] of m) out.push({ id: k.slice(2), name: v.name, owner: !!v.owner, blocked: !!v.blocked, blockedAt: v.blockedAt || null, made: v.made, opened: v.opened || null, last: v.last || null, units: v.day === day(now) ? v.units || 0 : 0, cap: capOf(v), alerts: alertsOn(v, k.slice(2)), phones: (v.push || []).length, acts: v.acts || [] });
     out.sort((a, b) => (b.owner - a.owner) || ((b.last || 0) - (a.last || 0)));
     const tt = (await st.get("tot")) || { calls: 0, units: 0, day: "", dcalls: 0, dunits: 0, since: now };
     const td = tt.day === day(now);
@@ -246,6 +413,14 @@ export async function handle(req, env, st) {
     const nid = crypto.randomUUID().replace(/-/g, "").slice(0, 20);
     await st.put("u:" + nid, { name: n, made: now });
     return J({ ok: true, id: nid, name: n, link: APP + "?i=" + nid });
+  }
+  if (p === "/admin/alerts") {
+    const tid = String(body.id || "");
+    const t = tid === "owner" ? u : await st.get("u:" + tid);
+    if (!t) return J({ error: "missing", message: "Person not found" }, 404);
+    t.alerts = !!body.on;
+    await st.put("u:" + tid, t);
+    return J({ ok: true, alerts: t.alerts });
   }
   if (p === "/admin/cap") {
     const t = await st.get("u:" + String(body.id || ""));
