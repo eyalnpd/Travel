@@ -1,10 +1,10 @@
-const C='apt-v9.9',A=['./','./index.html','./manifest.webmanifest','./icon-192.png'];
+const C='apt-v10.0',A=['./','./index.html','./manifest.webmanifest','./icon-192.png'];
 const RELAY='https://travel-relay.eyal-6ba.workers.dev';
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>c.addAll(A)))});
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch',e=>{const u=new URL(e.request.url);
 if(u.origin!==location.origin)return;
-e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)))});
+e.respondWith(fetch(e.request,{cache:'no-store'}).catch(()=>caches.match(e.request)))});
 // A push arrives with no content. Ask the relay what to show, then show it.
 self.addEventListener('push',e=>{e.waitUntil((async()=>{let msgs=[];
   try{const sub=await self.registration.pushManager.getSubscription();if(sub){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(sub.endpoint));
