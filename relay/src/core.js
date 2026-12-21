@@ -67,16 +67,6 @@ async function faaPull(st, which) {
   return false;
 }
 const utc = (o) => { const u = o && o.utc; if (!u) return null; const d = Date.parse(u.trim().replace(" ", "T")); return isNaN(d) ? null : d; };
-function summarize(list, o) {
-  let L = (Array.isArray(list) ? list : []).filter((f) => !f.isCargo);
-  const m = L.filter((f) => !o || (f.departure && f.departure.airport && f.departure.airport.iata === o));
-  if (m.length) L = m;
-  const f = L[0];
-  if (!f) return { none: true };
-  const a = f.arrival || {}, sch = utc(a.scheduledTime), act = utc(a.runwayTime) || utc(a.revisedTime);
-  const cancelled = /cancel/i.test(f.status || "");
-  return { cancelled, delay: !cancelled && sch && act ? Math.round((act - sch) / 60000) : null, status: f.status || "" };
-}
 async function addTotal(st, now, c, ok) {
   const tt = (await st.get("tot")) || { calls: 0, units: 0, day: "", dcalls: 0, dunits: 0, since: now };
   if (tt.day !== day(now)) { tt.day = day(now); tt.dcalls = 0; tt.dunits = 0; }
@@ -237,7 +227,7 @@ export async function handle(req, env, st) {
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 11, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 12, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
   if (p === "/cron") {
     if (!env.OWNER_CODE || req.headers.get("x-internal") !== env.OWNER_CODE) return J({ error: "notfound" }, 404);
     await faaPull(st, "events");
@@ -369,32 +359,6 @@ export async function handle(req, env, st) {
     if (!u.share) { u.share = crypto.randomUUID().replace(/-/g, "").slice(0, 20); await st.put("s:" + u.share, id); await st.put("u:" + id, u); }
     return J({ ok: true, token: u.share, link: APP + "?f=" + u.share });
   }
-  const hm = /^\/hist\/([A-Z0-9]{3,7})$/.exec(p);
-  if (hm && req.method === "GET") {
-    const X = hm[1], o = (url.searchParams.get("o") || "").toUpperCase().slice(0, 3), out = [];
-    for (let i = 1; i <= 5; i++) {
-      const d = day(now - i * 86400000), k = "h:" + X + ":" + o + ":" + d;
-      let v = await st.get(k);
-      if (!v) {
-        if (!owner && u.day === day(now) && (u.units || 0) + 2 > capOf(u)) break;
-        if (out.some((x) => x.fresh)) await new Promise((z) => setTimeout(z, 1200));
-        const r = await fetch(UP + "/flights/number/" + X + "/" + d, { headers: { "x-api-market-key": env.FLIGHT_KEY, accept: "application/json" } });
-        if (!r.ok && r.status !== 204 && r.status !== 404) { await addTotal(st, now, 2, false); break; }
-        let j = [];
-        try { j = r.status === 200 ? JSON.parse(await r.text()) : []; } catch (e) {}
-        v = summarize(j, o);
-        await st.put(k, v);
-        note(u, "track record " + X, 2, now);
-        await addTotal(st, now, 2, true);
-        out.push({ date: d, ...v, fresh: true });
-        continue;
-      }
-      out.push({ date: d, ...v });
-    }
-    await st.put("u:" + id, u);
-    return J({ ok: true, flight: X, days: out.map(({ fresh, ...x }) => x) });
-  }
-
   // owner only below
   if (!p.startsWith("/admin/")) return J({ error: "notfound" }, 404);
   if (!owner) return J({ error: "code", message: "Owner code needed" }, 401);

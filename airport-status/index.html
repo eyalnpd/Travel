@@ -147,7 +147,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='v10.8 · Dec 21, 2026';
+const VERSION='beta v1.00.0 · Dec 21, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -233,7 +233,7 @@ document.addEventListener('mouseover',e=>{const el=e.target.closest('[data-tipk]
 document.addEventListener('mouseleave',()=>{$('tip').hidden=true});window.addEventListener('scroll',()=>{$('tip').hidden=true},{passive:true});
 document.addEventListener('touchstart',()=>{$('tip').hidden=true},{passive:true});
 let outlook=[];
-async function loadOutlook(){try{let j=null;try{const r0=await fetch(RELAY+'/faa/ops',{cache:'no-store'});if(r0.ok)j=await r0.json()}catch(e){}if(!j){const r=await fetch('opsplan.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;j=await r.json()}const out=[];
+async function loadOutlook(){try{let j=null;try{const r0=await fetch(RELAY+'/faa/ops',{cache:'no-store'});if(r0.ok)j=await r0.json()}catch(e){}if(!j)return;const out=[];
     const known=c=>!!(NAMES[c]||APLL[c]);
     const zt=h=>{const d=new Date();d.setUTCHours(+h.slice(0,2),+h.slice(2),0,0);if(d-Date.now()<-6*3600e3)d.setUTCDate(d.getUTCDate()+1);return tf(d.toISOString())||h+'Z'};
     (j.terminalPlanned||[]).forEach(p=>{const ev=String(p.event||'').replace(/^[\s-]+/,'');const codes=[...new Set((ev.match(/\b[A-Z]{3}\b/g)||[]).filter(known))];if(!codes.length)return;
@@ -571,13 +571,6 @@ function shareUi(){const fb=$('folb'),sb=$('shb');if(!fb)return;
   const can=!FOL&&(ocode||uid)&&saved.length,on=!!lsg('shared');$('shr').hidden=!can;$('shr').textContent=on?'Sharing \u2713':'Share';$('shr').style.color=on?'#4ade80':'';
   if(!can)sb.innerHTML='';else if(!$('shn'))sb.innerHTML='<div class="note" id="shn" style="margin:0 0 10px"></div>';
   if(can&&on&&!$('shx'))$('shn').innerHTML='Trip is shared. <a href="#" id="shx" style="color:#9db4ff">Stop sharing</a>'}
-const hist={};
-function histRow(c,n,l){if(FOL||!(ocode||uid)||!l.from)return '';const k=c+n+'|'+l.from,h=hist[k];
-  let body='';if(h==='load')body='<div class="d" style="margin-top:6px">Checking the last 5 days\u2026</div>';
-  else if(h&&h.err)body=`<div class="d" style="margin-top:6px;color:#ff8a8a">${esc(h.err)}</div>`;
-  else if(h&&h.days){const D=h.days.filter(d=>!d.none),late=D.filter(d=>d.delay>=15).length,can=D.filter(d=>d.cancelled).length,kn=D.filter(d=>d.cancelled||d.delay!=null).length;
-    body=!kn?'<div class="d" style="margin-top:6px">No record found for the last 5 days.</div>':`<div style="margin-top:6px;font-size:13px;color:#dfe7ff"><b style="color:${can||late>=3?'#fb923c':late?'#fbbf24':'#4ade80'}">Last ${kn} ${kn===1?'day':'days'}: ${late} late${can?', '+can+' cancelled':''}</b></div><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${D.filter(d=>d.cancelled||d.delay!=null).map(d=>`<span style="font-size:12px;padding:3px 8px;border-radius:8px;background:#141d33;color:${d.cancelled?'#ff6b6b':d.delay>=15?'#fbbf24':'#4ade80'}">${new Date(d.date+'T12:00').toLocaleDateString([], {month:'short',day:'numeric'})} ${d.cancelled?'cancelled':d.delay>=15?'+'+d.delay+' min':d.delay<=-5?d.delay+' min':'on time'}</span>`).join('')}</div>`}
-  return `<div class="lk"><a href="#" data-hi="${k}">${h&&h!=='load'?'Refresh track record':'Track record \u203a'}</a></div>${body}`}
 const foldOpen={};
 document.addEventListener('click',e=>{const b=e.target;if(b.id!=='rmtrip')return;if(!b.dataset.arm){b.dataset.arm='1';b.textContent='Tap again to remove';b.style.background='#c4271f';b.style.color='#fff';return}
   saved=[];trip=null;fdata.flights={};rdata.routes={};rsel=null;lastq=null;sv('trip',null);sv('flights',saved);sv('fcache',{});sv('rcache',{});lss('shared','');$('trsub').textContent='One flight or several legs';fl();showRes()});
@@ -587,8 +580,7 @@ document.addEventListener('click',async e=>{const t=e.target;
   const fo=t.closest&&t.closest('[data-fold]');if(fo&&!t.closest('[data-del]')){foldOpen[fo.dataset.fold]=!foldOpen[fo.dataset.fold];fl();return}
   if(t.id==='folx'){e.preventDefault();lss('fol','');location.href=location.pathname;return}
   if(t.id==='shr'){e.preventDefault();const n=$('shn');try{await syncPush(true);const j=await rcall('/share',{});lss('shared','1');const txt='Follow my trip live in Travel Status: '+j.link;if(navigator.share){try{await navigator.share({text:txt})}catch(er){}}else{try{await navigator.clipboard.writeText(j.link)}catch(er){}}shareUi();$('shn').innerHTML='Anyone with the link can watch this trip, view only. <span style="word-break:break-all">'+esc(j.link)+'</span> <a href="#" id="shx" style="color:#9db4ff">Stop sharing</a>'}catch(er){if(n)n.innerHTML='<span style="color:#ff8a8a">'+esc(emsg(er))+'</span>'}return}
-  if(t.id==='shx'){e.preventDefault();try{await rcall('/share',{off:true});lss('shared','');$('shn')&&($('shn').textContent='');shareUi()}catch(er){}return}
-  const hi=t.closest&&t.closest('[data-hi]');if(hi){e.preventDefault();const k=hi.dataset.hi,[f,o]=k.split('|');if(hist[k]==='load')return;hist[k]='load';fl();try{hist[k]=await rcall('/hist/'+f+'?o='+o)}catch(er){hist[k]={err:emsg(er)}}fl()}});
+  if(t.id==='shx'){e.preventDefault();try{await rcall('/share',{off:true});lss('shared','');$('shn')&&($('shn').textContent='');shareUi()}catch(er){}return}});
 let syncSnap=null,syncT=null;const snap=()=>JSON.stringify([saved.map(x=>[x.c,x.n,x.o,x.d,x.date]),trip&&[trip.o,trip.d,trip.date,!!trip.auto],watch.map(x=>[x.c,x.n,x.o,x.d,x.date])]);
 window.syncSoon=()=>{if(FOL||!(ocode||uid)||syncSnap===null||snap()===syncSnap)return;clearTimeout(syncT);syncT=setTimeout(()=>syncPush(),1500)};
 async function syncPush(force){if(FOL||!(ocode||uid))return;const s0=snap();if(!force&&s0===syncSnap)return;clearTimeout(syncT);const ts=Date.now();try{await rcall('/trip',{flights:saved,trip,watch,ts});syncSnap=s0;lss('tripts',String(ts))}catch(e){}}
@@ -625,7 +617,7 @@ function peopleUi(){const b=$('people');if(!b||!ocode)return;const P=ppl||[],nb=
     const btn=p.owner?'<span style="font-size:11px;color:#93a0c4;font-weight:700;letter-spacing:.5px">OWNER</span>':p.blocked?`<button class="chip" data-blk="${p.id}|0" style="background:#1f7a3a;color:#fff">Unblock</button>`:`<button class="chip" data-blk="${p.id}|1" style="border:1px solid #ff6b6b;color:#ff6b6b;background:transparent">Block</button>`;
     return `<div class="row" style="display:block${p.blocked?';opacity:.7':''}"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px"><div><div style="font-size:17px;font-weight:800">${esc(p.name)}${p.owner?' (you)':''}${p.blocked?' <span style="font-size:11px;color:#ff6b6b">BLOCKED</span>':''}</div><div style="font-size:12px;color:#93a0c4">${sub}</div></div>${btn}</div>${acts}<div style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:#93a0c4">Flight alerts <button class="chip" data-al="${p.id}|${p.alerts?0:1}" style="padding:5px 12px;font-size:13px;${p.alerts?'background:#1f7a3a;color:#fff':''}">${p.alerts?'On':'Off'}</button><span>${p.phones?'notifications set up':'no phone set up yet'}</span></div>${p.owner?'':`<div style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:#93a0c4">Daily limit <select data-cap="${p.id}" style="background:#141d33;color:#eef2ff;border:1px solid #26335a;border-radius:8px;padding:5px 8px;font-size:13px">${[...new Set([20,40,80,150,300,1000,p.cap])].sort((a,b)=>a-b).map(c=>`<option value="${c}"${c===p.cap?' selected':''}>${c} units</option>`).join('')}</select></div>`}</div>`}).join('')+'</div>';
   h+='<div class="note">Block stops live flight data for that person at once. Unblock restores it. Flight alerts check a person\u2019s trip in the background and use units (2 per check); FAA alerts are free and on for everyone. The daily limit resets at midnight Eastern. Only you see this list.</div>';b.innerHTML=h}
-async function verCheck(){try{const r=await fetch('sw.js?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const m=/apt-(v[\d.]+)/.exec(await r.text());const cur=VERSION.split(' ')[0];if(m&&m[1]!==cur){$('upd').hidden=false;$('upd').style.display='block';$('upd').textContent='New version '+m[1]+' is ready \u00b7 tap to update'}}catch(e){}}
+async function verCheck(){try{const r=await fetch('sw.js?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const m=/apt-(v[\d.]+)/.exec(await r.text());const cur=(VERSION.match(/v[\d.]+/)||[''])[0];if(m&&m[1]!==cur){$('upd').hidden=false;$('upd').style.display='block';$('upd').textContent='New version '+m[1]+' is ready \u00b7 tap to update'}}catch(e){}}
 document.addEventListener('click',e=>{if(e.target.id==='gotr'){e.preventDefault();document.querySelector('.seg [data-v=tr]').click()}if(e.target.closest('#kgo')){e.preventDefault();if(FOL)return;document.querySelector('.seg [data-v=set]').click()}});
 let trip=FOL?null:ld('trip',null);
 const lastLeg=()=>{const o=ordered();return o.length?o[o.length-1]:null};
