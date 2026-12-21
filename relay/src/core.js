@@ -102,10 +102,12 @@ async function sendPush(st, endpoint) {
   const v = await vapid(st);
   const key = await crypto.subtle.importKey("jwk", v.jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
   const enc = (o) => b64u(new TextEncoder().encode(JSON.stringify(o)));
-  const unsigned = enc({ typ: "JWT", alg: "ES256" }) + "." + enc({ aud: new URL(endpoint).origin, exp: Math.floor(Date.now() / 1000) + 43200, sub: APP });
+  const unsigned = enc({ typ: "JWT", alg: "ES256" }) + "." + enc({ aud: new URL(endpoint).origin, exp: Math.floor(Date.now() / 1000) + 43200, sub: "mailto:eyalnpd@users.noreply.github.com" });
   const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, new TextEncoder().encode(unsigned));
   const r = await fetch(endpoint, { method: "POST", headers: { TTL: "3600", Urgency: "high", Authorization: "vapid t=" + unsigned + "." + b64u(sig) + ", k=" + v.pub } });
-  return r.status;
+  let why = "";
+  if (r.status >= 300) { try { why = (await r.text()).slice(0, 120); } catch (e) {} }
+  return { code: r.status, why };
 }
 // queue a message for every phone of this person and wake the phones. Returns true if the person record changed.
 async function notify(st, u, title, body, now) {
@@ -115,9 +117,9 @@ async function notify(st, u, title, body, now) {
     const q = ((await st.get("pm:" + h)) || []).filter((m) => now - m.t < 6 * 3600000);
     q.push({ title, body, t: now });
     await st.put("pm:" + h, q.slice(-5));
-    let code = 0;
-    try { code = await sendPush(st, ep); } catch (e) {}
-    u.pushLast = { at: now, code };
+    let code = 0, why = "";
+    try { const z = await sendPush(st, ep); code = z.code; why = z.why; } catch (e) { why = String(e).slice(0, 120); }
+    u.pushLast = { at: now, code, why, host: new URL(ep).host };
     changed = true;
     if (code === 404 || code === 410) { u.push = u.push.filter((x) => x !== ep); await st.delete("pm:" + h); }
   }
@@ -235,7 +237,7 @@ export async function handle(req, env, st) {
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 8, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 9, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
   if (p === "/cron") {
     if (!env.OWNER_CODE || req.headers.get("x-internal") !== env.OWNER_CODE) return J({ error: "notfound" }, 404);
     await faaPull(st, "events");
@@ -349,7 +351,7 @@ export async function handle(req, env, st) {
     if (!(u.push || []).length) return J({ error: "push", message: "Notifications are not turned on for this phone yet" }, 400);
     await notify(st, u, "Travel Status", "Test notification. Alerts are working on this phone.", now);
     await st.put("u:" + id, u);
-    return J({ ok: true, code: (u.pushLast || {}).code || 0, phones: (u.push || []).length });
+    return J({ ok: true, code: (u.pushLast || {}).code || 0, why: (u.pushLast || {}).why || "", phones: (u.push || []).length });
   }
   if (p === "/trip") {
     if (req.method === "GET") return J({ ok: true, ...((await st.get("t:" + id)) || { flights: [], trip: null, ts: 0 }) });
