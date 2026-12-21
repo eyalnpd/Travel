@@ -86,18 +86,22 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="foot" style="margin-top:6px!important;padding-top:0!important"><a href="https://nasstatus.faa.gov/list" target="_blank" rel="noopener" style="color:#9db4ff">Open FAA status site (list view)</a></div>
 </div>
 <div id="v-fl" hidden>
-<div class="head"><div><h1>Build your trip</h1><div class="sub">Where you start and end, then each flight</div></div></div>
-<div id="tsofar"></div>
+<div class="head"><div><h1>Build your trip</h1><div class="sub">Add each flight by its number. The trip builds itself.</div></div></div>
 <div class="lbl" style="margin-top:0">Airline</div>
 <div class="chips" id="chips"></div>
 <select class="in" id="more" hidden></select>
-<input class="in" id="fn" autocomplete="off" inputmode="numeric" maxlength="4" placeholder="Flight number (optional)">
-<div class="lbl">Trip from / to &middot; connecting through (optional)</div>
-<div class="two" style="grid-template-columns:1fr 1fr 1fr"><input class="in" id="fo" autocomplete="off" maxlength="3" placeholder="RDU" style="margin:0;text-transform:uppercase"><input class="in" id="fd" autocomplete="off" maxlength="3" placeholder="EWR" style="margin:0;text-transform:uppercase"><input class="in" id="fv" autocomplete="off" maxlength="3" placeholder="via" style="margin:0;text-transform:uppercase"></div>
+<input class="in" id="fn" autocomplete="off" inputmode="numeric" maxlength="4" placeholder="Flight number">
 <div class="two"><button class="chip on" id="d0"></button><button class="chip" id="d1"></button></div>
-<button class="go" id="look">Search</button>
+<button class="go" id="addf">+ Add flight</button>
+<div class="note" id="addn" style="margin-top:8px!important"></div>
+<div id="tsofar" style="margin-top:14px"></div>
+<div style="border-top:1px solid #26335a;margin-top:14px;padding-top:12px;display:flex;justify-content:space-between;align-items:center;gap:10px"><div style="font-size:13px;color:var(--mute)">Don&rsquo;t know the flight number?</div><a href="#" id="rtog" style="font-size:13px;font-weight:700;color:#9db4ff;text-decoration:none;white-space:nowrap">Find flights by route &rsaquo;</a></div>
+<div id="rbox" hidden>
+<div class="lbl">From / to &middot; connecting through (optional)</div>
+<div class="two" style="grid-template-columns:1fr 1fr 1fr"><input class="in" id="fo" autocomplete="off" maxlength="3" placeholder="RDU" style="margin:0;text-transform:uppercase"><input class="in" id="fd" autocomplete="off" maxlength="3" placeholder="EWR" style="margin:0;text-transform:uppercase"><input class="in" id="fv" autocomplete="off" maxlength="3" placeholder="via" style="margin:0;text-transform:uppercase"></div>
+<button class="go" id="look" style="background:#22305a;color:#dfe7ff">Search flights</button>
+</div>
 <div id="res"></div>
-<div class="note" id="addn"></div>
 </div>
 <div id="v-set" hidden>
 <div class="lbl" style="margin-top:26px">Your name</div>
@@ -130,7 +134,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='v7.0 · Dec 20, 2026';
+const VERSION='v7.1 · Dec 20, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -304,7 +308,7 @@ function fl(){
   $('chips').innerHTML=chips.map(c=>`<button class="chip${c===sel?' on':''}" data-c="${c}">${air(c)[1]}${AIR.some(a=>a[0]===c)?'':` <span data-r="${c}">×</span>`}</button>`).join('')+'<button class="chip" data-add="1">+ Add</button>';
   $('d0').textContent='Today · '+lab(0);$('d1').textContent='Tomorrow · '+lab(1);
   $('d0').classList.toggle('on',day===0);$('d1').classList.toggle('on',day===1);
-  const keep=ymd(0);saved=saved.filter(x=>x.date>=keep);sv('flights',saved);
+  const keep=ymd(0);saved=saved.filter(x=>x.date>=keep);sv('flights',saved);try{syncTrip()}catch(e){}
   try{render()}catch(e){}
   const CMX=conns(),OR=ordered();
   const tsum=()=>{if(!OR.length)return '';let n={y:0,o:0,r:0},why=[];OR.forEach(q=>{(q.L||[]).forEach(l=>{if(l.in_a)return;signals(q.x,l,CMX).forEach(r=>{if(n[r[0]]!=null){n[r[0]]++;if(r[1]!=='Gate')why.push(String(r[2]).replace(/<[^>]+>/g,''))}})})});
@@ -322,7 +326,7 @@ document.addEventListener('click',e=>{
     if(isT(c,n,date)){saved=saved.filter(x=>!(x.c===c&&x.n===n&&x.date===date));if(!saved.length){trip=null;sv('trip',trip)}sv('flights',saved);fl();showRes();return}
     const L0=legsOf({c,n,date}),o2=o||(L0?L0[0].from:''),d2=d||(L0?L0[L0.length-1].to:'');const q={c,n,o:o2,d:d2,date,dep:dep||(L0?L0[0].out_s:''),arr:arr||(L0?L0[L0.length-1].in_s:'')};
     if(!saved.length||!trip){const to=($('fd').value.trim().toUpperCase().slice(0,3))||d2||'EWR';trip={o:o2||($('fo').value.trim().toUpperCase().slice(0,3))||'RDU',d:to,date};sv('trip',trip)}
-    saved.push(q);sv('flights',saved);fl();
+    saved.push(q);sv('flights',saved);syncTrip();fl();
     const after=()=>{fl();keyUi();const l=lastLeg(),end=l?legEnd(l):d2;
       if(trip&&end&&end!==trip.d&&live()){rsel={o:end,d:trip.d,date};lastq=null;const r=rsel;showRoute();routeFresh(r.o,r.d,r.date).then(()=>{if(rsel===r)showRes();keyUi()})}else{showRes()}};
     showRes();fetchFlight(q,false).then(after);return}
@@ -336,10 +340,19 @@ document.addEventListener('click',e=>{
   const d=e.target.closest('[data-del]');if(d){saved.splice(+d.dataset.del,1);if(!saved.length){trip=null;sv('trip',trip)}sv('flights',saved);fl();showRes()}
 });
 $('more').onchange=e=>{if(e.target.value){chips.push(e.target.value);sel=e.target.value;sv('chips',chips);sv('sel',sel);e.target.hidden=true;fl()}};
+$('rtog').onclick=e=>{e.preventDefault();const b=$('rbox');b.hidden=!b.hidden;$('rtog').innerHTML=b.hidden?'Find flights by route &rsaquo;':'Hide route search'};
+$('addf').onclick=async()=>{const n=$('fn').value.replace(/\D/g,''),an=$('addn'),b=$('addf');const say=(t,c)=>{an.innerHTML=t;an.style.color=c||''};
+  if(!n){say('Type the flight number first.','#ff8a8a');$('fn').focus();return}const date=ymd(day),q={c:sel,n,o:'',d:'',date},nm=sel+' '+n;
+  if(isT(sel,n,date)){say(nm+' is already in your trip.','#fbbf24');return}if(!live()){say(emsg('nokey'),'#ff8a8a');return}if(b.dataset.busy)return;
+  b.dataset.busy='1';b.textContent='Looking up '+nm+'\u2026';say('');try{await fetchFlight(q,true)}catch(e){}delete b.dataset.busy;b.textContent='+ Add flight';
+  const L=legsOf(q),e=fdata.flights[fkey(q)];if(!L){say(e&&e.error?esc(String(e.error)):'Could not find '+nm+' for '+(day?'tomorrow':'today')+'. Check the airline and the number.','#ff8a8a');return}
+  const la=L[L.length-1];q.o=L[0].from;q.d=la.to;q.dep=L[0].out_s||'';q.arr=la.in_s||'';
+  if(!saved.length||!trip){trip={o:q.o,d:q.d,date,auto:true};sv('trip',trip)}
+  saved.push(q);sv('flights',saved);rsel=null;lastq=null;syncTrip();$('fn').value='';fl();showRes();keyUi();say('Added '+nm+' \u00b7 '+q.o+' \u2192 '+q.d+' \u2713','#4ade80')};
 $('d0').onclick=()=>{day=0;fl()};$('d1').onclick=()=>{day=1;fl()};
-$('look').onclick=()=>{let n=$('fn').value.replace(/\D/g,''),o=$('fo').value.trim().toUpperCase().slice(0,3),dd=$('fd').value.trim().toUpperCase().slice(0,3),via=$('fv').value.trim().toUpperCase().slice(0,3);
+$('look').onclick=()=>{let n='',o=$('fo').value.trim().toUpperCase().slice(0,3),dd=$('fd').value.trim().toUpperCase().slice(0,3),via=$('fv').value.trim().toUpperCase().slice(0,3);
   if(!o)o=(trip&&trip.o)||'RDU';if(!dd)dd=(trip&&trip.d)||'EWR';const date=(trip&&saved.length?trip.date:ymd(day));
-  if(saved.length&&trip&&(trip.o!==o||trip.d!==dd)&&!n){trip.d=dd;sv('trip',trip)}
+  if(saved.length&&trip&&(trip.o!==o||trip.d!==dd)&&!n){trip.d=dd;trip.auto=false;sv('trip',trip)}
   if(!n){const l=lastLeg(),from=l&&legEnd(l)!==dd?legEnd(l):o,to=(!l&&via&&via!==dd&&via!==o)?via:dd;
     if(l&&legEnd(l)===dd){$('res').innerHTML='<div class="note" style="color:#4ade80">Your trip already reaches '+dd+'. Remove a flight above to change it, or clear the trip.</div>';return}
     rsel={o:from,d:to,date};const r=rsel,k=from+'-'+to+'_'+date,pe=rdata.routes[k];if(pe&&(pe.error||Date.now()-Date.parse(pe.checked)>30*6e4))delete rdata.routes[k];showRoute();$('res').scrollIntoView({block:'nearest',behavior:'smooth'});if(live()&&!rdata.routes[k])fetchRoute(r.o,r.d,r.date).then(()=>{if(rsel===r)showRes();keyUi()});return}
@@ -518,6 +531,7 @@ document.addEventListener('click',e=>{if(e.target.id==='gotr'){e.preventDefault(
 let trip=ld('trip',null);
 const lastLeg=()=>{const o=ordered();return o.length?o[o.length-1]:null};
 const legEnd=q=>{const L=q.L;return L?L[L.length-1].to:q.x.d};
+function syncTrip(){if(!trip||!trip.auto||!saved.length)return;const o=ordered(),f=o[0],l=o[o.length-1];const a=(f.L?f.L[0].from:f.x.o)||trip.o,b=legEnd(l)||trip.d;if(a!==trip.o||b!==trip.d){trip.o=a;trip.d=b;sv('trip',trip)}}
 const tripDone=()=>{const l=lastLeg();return !!(trip&&l&&legEnd(l)===trip.d)};
 function stopsOf(){const o=ordered(),st=[];o.forEach((q,i)=>{const L=q.L,f=L?L[0]:null,la=L?L[L.length-1]:null,from=f?f.from:q.x.o,to=la?la.to:q.x.d;
     if(i===0)st.push({code:from,role:'Origin',t:f?(f.out_a||f.out_e||f.out_s):q.x.dep,leg:q});
@@ -531,10 +545,11 @@ function tripPath(){const st=stopsOf();if(!st.length)return '';const CM=conns(),
   let h='';st.forEach((x,i)=>{h+=cell(x,i);if(i<st.length-1)h+=link(o[i])});
   const open=trip&&!tripDone()?`<div class="note" style="margin-top:6px;color:#fb923c">Trip not finished: add the flight from ${st[st.length-1].code} to ${trip.d} in Settings \u2699.</div>`:'';
   return `<div style="display:flex;align-items:center;background:#0f1730;border:1px solid #26335a;border-radius:14px;padding:10px 12px;margin-bottom:10px;overflow:hidden">${h}</div>${open}`}
-function tripSoFar(){const o=ordered();if(!o.length)return '';
-  return '<div class="lbl" style="margin-top:0">Your trip so far</div>'+o.map((q,i)=>{const L=q.L,f=L?L[0]:null,la=L?L[L.length-1]:null;
-    return `<div class="row" style="padding:9px 12px"><div class="d" style="width:14px;font-weight:700">${i+1}</div><div class="m"><div class="n">${q.x.c} ${q.x.n} \u00b7 ${(f?f.from:q.x.o)||'?'} \u2192 ${(la?la.to:q.x.d)||'?'}</div><div class="d">${tm(f?f.out_e||f.out_s:q.x.dep)} \u2192 ${tm(la?la.in_e||la.in_s:q.x.arr)}</div></div><button class="x" data-del="${q.i}" aria-label="Remove">\u00d7</button></div>`}).join('')
-   +(trip?`<div class="note" style="margin:6px 0 10px;color:${tripDone()?'#4ade80':'#fb923c'}">${tripDone()?'Trip complete: '+trip.o+' to '+trip.d+'. <a href="#" id="gotr" style="color:#9db4ff">Open Trip \u203a</a>':legEnd(o[o.length-1])+' is a connection. Pick the next flight to '+trip.d+' below.'}</div>`:'')}
+function tripSoFar(){const o=ordered();if(!o.length)return '';const CM=conns(),st=stopsOf().map(x=>x.code),sp='<span style="color:#4a5a85"> \u203a </span>';
+  return '<div class="lbl" style="margin-top:0">Your trip</div>'+(st.length?`<div class="row" style="display:block;text-align:center;font-size:17px;font-weight:800;padding:10px 12px">${st.map((c,i)=>i&&i<st.length-1?`<span style="color:var(--mute)">${c}</span>`:c).join(sp)} <span style="font-size:12px;font-weight:600;color:#4ade80">&nbsp;${o.length} ${o.length===1?'flight':'flights'}</span></div>`:'')
+   +o.map((q,i)=>{const L=q.L,f=L?L[0]:null,la=L?L[L.length-1]:null,cn=CM[fkey(q.x)];
+    return `<div class="row" style="padding:9px 12px"><div class="d" style="width:14px;font-weight:700">${i+1}</div><div class="m"><div class="n">${q.x.c} ${q.x.n} \u00b7 ${(f?f.from:q.x.o)||'?'} \u2192 ${(la?la.to:q.x.d)||'?'}</div><div class="d">${tm(f?f.out_e||f.out_s:q.x.dep)} \u2192 ${tm(la?la.in_e||la.in_s:q.x.arr)}</div></div><button class="x" data-del="${q.i}" aria-label="Remove">\u00d7</button></div>`+(cn&&i<o.length-1?`<div style="display:flex;align-items:center;gap:8px;padding:0 6px 10px"><div style="flex:1;height:1px;background:#34467a"></div><div style="font-size:12px;font-weight:700;color:${cn.cur<30?'#ff6b6b':cn.cur<45?'#fb923c':'#4ade80'}">Connection at ${cn.at} \u00b7 ${cn.cur<0?'missed':mins(cn.cur)}</div><div style="flex:1;height:1px;background:#34467a"></div></div>`:'')}).join('')
+   +(trip?`<div class="note" style="margin:6px 0 0;color:${tripDone()?'#4ade80':'#fb923c'}">${tripDone()?'Trip: '+trip.o+' to '+trip.d+'. <a href="#" id="gotr" style="color:#9db4ff">Open Trip \u203a</a>'+(trip.auto?'<br><span style="color:var(--mute)">Add another flight above and the trip grows.</span>':''):legEnd(o[o.length-1])+' is a connection. Add the next flight to '+trip.d+'.'}</div>`:'')}
 const isT=(c,n,date)=>saved.some(x=>x.c===c&&x.n===n&&x.date===date);
 function showRes(){if(rsel){showRoute();return}if(!lastq||isT(lastq.c,lastq.n,lastq.date)){lastq=null;$('res').innerHTML='';return}const q=lastq;
   $('res').innerHTML=`<div class="row" style="display:block"><div style="display:flex;justify-content:space-between;align-items:center"><div><div class="c" style="width:auto">${q.c} ${q.n}</div><div class="d">${q.date===ymd(0)?'Today':q.date===ymd(1)?'Tomorrow':q.date}</div></div><button class="tk" style="border:0;margin:0;background:#2b4fff;color:#fff" data-tk="${q.c}|${q.n}|${q.o||''}|${q.d||''}|${q.date}">\u2606 Add to trip</button></div>${detail(q.c,q.n,q.date,q.o,q.d)}${links(q.c,q.n,q.o,q.d,q.date)}</div>`}
