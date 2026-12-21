@@ -181,8 +181,8 @@ async function runAlerts(env, st, now) {
         const key = fk(f), s = A[key] || {}, dep = Date.parse(f.dep) || 0;
         if (s.depd || s.cancelled || !dep) continue;
         const h = ((s.nDep || dep) - now) / 3600000;
-        if (h > 24 || now > dep + 8 * 3600000) continue;
-        const iv = h > 6 ? 60 : h > 2 ? 15 : 10;
+        if (h > 6 || now > dep + 8 * 3600000) continue;
+        const iv = h > 2 ? 15 : 10;
         if (now - (s.t || 0) < iv * 60000) continue;
         if (id !== "owner" && u.day === day(now) && (u.units || 0) + 2 > capOf(u)) break;
         budget--;
@@ -237,7 +237,7 @@ export async function handle(req, env, st) {
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 9, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 10, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
   if (p === "/cron") {
     if (!env.OWNER_CODE || req.headers.get("x-internal") !== env.OWNER_CODE) return J({ error: "notfound" }, 404);
     await faaPull(st, "events");
