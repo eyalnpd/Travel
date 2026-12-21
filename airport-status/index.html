@@ -112,7 +112,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div id="tip" hidden></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='v6.2 · Dec 20, 2026';
+const VERSION='v6.3 · Dec 20, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -196,16 +196,18 @@ document.addEventListener('touchstart',()=>{$('tip').hidden=true},{passive:true}
 let outlook=[];
 async function loadOutlook(){try{const r=await fetch('opsplan.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const j=await r.json();const out=[];
     const known=c=>!!(NAMES[c]||APLL[c]);
-    const walk=(o,key,planned)=>{if(Array.isArray(o)){o.forEach(x=>walk(x,key,planned));return}
-      if(o&&typeof o==='object'){const p=planned||/plan|forecast|possible|expect|probable/i.test(key||'');
-        const strs=Object.keys(o).filter(k=>typeof o[k]==='string'||typeof o[k]==='number').map(k=>String(o[k]));
-        if(p&&strs.length&&!Object.keys(o).some(k=>o[k]&&typeof o[k]==='object')){const text=strs.join(' ').replace(/\s+/g,' ').trim();const codes=[...new Set((text.match(/\b[A-Z]{3}\b/g)||[]).filter(known))];if(codes.length)out.push({codes,text:text.slice(0,160)})}
-        Object.keys(o).forEach(k=>walk(o[k],k,p))}};
-    walk(j,'',false);outlook=out;try{render()}catch(e){}fl()}catch(e){}}
-const outFor=c=>outlook.filter(o=>o.codes.includes(c));
-function outlookRows(){if(!outlook.length)return '';const mineC=tripAp().map(a=>a.code);
+    const zt=h=>{const d=new Date();d.setUTCHours(+h.slice(0,2),+h.slice(2),0,0);if(d-Date.now()<-6*3600e3)d.setUTCDate(d.getUTCDate()+1);return tf(d.toISOString())||h+'Z'};
+    (j.terminalPlanned||[]).forEach(p=>{const ev=String(p.event||'').replace(/^[\s-]+/,'');const codes=[...new Set((ev.match(/\b[A-Z]{3}\b/g)||[]).filter(known))];if(!codes.length)return;
+      const lik=(ev.match(/\b(PROBABLE|POSSIBLE|EXPECTED|LIKELY)\b/)||[])[1]||'';
+      let what=ev.replace(/\b(PROBABLE|POSSIBLE|EXPECTED|LIKELY)\b/g,'');codes.forEach(c=>{what=what.replace(new RegExp('\\b'+c+'\\b[\\/, ]*','g'),'')});
+      what=what.replace(/GROUND STOP\/DELAY PROGRAM/,'ground stop or delay program').replace(/\//g,' or ').replace(/\s+/g,' ').trim().toLowerCase();what=what.charAt(0).toUpperCase()+what.slice(1);
+      const when=String(p.time||'').replace(/\b(\d{4})\b/g,(m,h)=>zt(h)).replace(/^UNTIL/i,'until').replace(/^AFTER/i,'after').replace(/\s*-\s*/,' to ');
+      out.push({codes,what,lik:lik.toLowerCase(),when})});
+    outlook=out;try{render()}catch(e){}fl()}catch(e){}}
+const outFor=c=>outlook.filter(o=>o.codes.includes(c)).map(o=>({...o,text:[o.what,o.lik,o.when].filter(Boolean).join(' ')}));
+function outlookRows(){if(!outlook.length)return '';const mineC=tripAp().map(a=>a.code);const LK={probable:'#fb923c',likely:'#fb923c',expected:'#fb923c',possible:'#fbbf24'};
   const rows=outlook.slice().sort((a,b)=>(mineC.some(c=>b.codes.includes(c))?1:0)-(mineC.some(c=>a.codes.includes(c))?1:0)).slice(0,10);
-  return '<div class="lbl">FAA outlook (later today)</div><div class="row" style="display:block;font-size:13px;line-height:1.55">'+rows.map(o=>`<div><b style="color:${mineC.some(c=>o.codes.includes(c))?'#fbbf24':'#dfe7ff'}">${o.codes.join(', ')}</b> <span style="color:#a6b3d6">${esc(o.text)}</span></div>`).join('')+'</div>'}
+  return '<div class="lbl">FAA outlook (later today)</div>'+rows.map(o=>{const m=mineC.some(c=>o.codes.includes(c));return `<div class="row" style="display:flex;align-items:center;gap:12px;padding:10px 14px"><b style="font-size:17px;min-width:44px;color:${m?'#fbbf24':'#eef2ff'}">${o.codes.join(' ')}</b><div style="flex:1;font-size:13px;line-height:1.35"><div style="color:#dfe7ff">${esc(o.what)}</div><div style="color:#93a0c4">${esc(o.when)}</div></div>${o.lik?`<span style="font-size:12px;font-weight:700;color:${LK[o.lik]||'#a6b3d6'}">${o.lik.charAt(0).toUpperCase()+o.lik.slice(1)}</span>`:''}</div>`}).join('')}
 function segTitle(){
   let lv=1,line='';
   const codes=tripAp().map(a=>a.code);marks.forEach(c=>{if(!codes.includes(c))codes.push(c)});
