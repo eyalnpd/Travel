@@ -147,7 +147,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='v10.5 · Dec 21, 2026';
+const VERSION='v10.6 · Dec 21, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -480,7 +480,7 @@ async function fetchFlight(x,force){const k=x.c+x.n+'_'+x.date,prev=fdata.flight
 // ---- likely inbound plane (estimate) from the arrivals board at the origin
 async function guessInbound(x,l){
   if(l.out_a||l.cancelled||(l.chain&&l.chain.length)||!l.from||!l.out_s)return;
-  const dep=Date.parse(l.out_e||l.out_s),mins=(dep-Date.now())/6e4;if(mins>300||mins<-30)return;
+  const dep=Date.parse(l.out_e||l.out_s),mins=(dep-Date.now())/6e4;if(mins>240||mins<-30)return;
   if(l.guess&&(inbDone(l.guess)||l.guess.sure))return;
   // look again only when something new could change the answer: the airline has now named the plane, or 3 hours passed
   const nr=String(l.reg||'');if(l.guessAt&&Date.now()-Date.parse(l.guessAt)<(nr!==(l.guessReg||'')?10:180)*6e4)return;l.guessReg=nr;
@@ -499,7 +499,7 @@ function inbWait(g){const now=Date.now(),out=Date.parse(g.out_e||g.out_s),inn=Da
   if(g.out_a)return !inn?10:now<inn-15*6e4?15:3;
   if(!out)return 10;return now<out-5*6e4?Math.min(30,Math.max(5,Math.round((out-now)/6e4))):5}
 // the inbound plane is done once it has landed at our departure airport, or its arrival time is well past with no report
-const inbDone=g=>{if(!g)return false;if(g.in_a)return true;const t=Date.parse(g.in_e||g.in_s);return !!t&&Date.now()>t+45*6e4};
+const inbDone=g=>{if(!g)return false;if(g.in_a)return true;const t=Date.parse(g.in_e||g.in_s);return !!t&&Date.now()>t+30*6e4};
 async function refreshInbound(x,l){const g=l.guess;if(!g||!g.ident||inbDone(g)||l.out_a||l.cancelled)return;
   if(g.liveAt&&Date.now()-Date.parse(g.liveAt)<inbWait(g)*6e4)return;
   try{const data=await adb(`/flights/number/${g.ident}/${x.date}`,{dateLocalRole:'Both'});
@@ -528,7 +528,7 @@ function inbRows(l){if(l.out_a||l.cancelled)return '';const g=l.guess,reg=l.reg|
     const gate=[g.gate_d&&'Gate '+GV(g.gate_d),g.term_d&&'Terminal '+TV(g.term_d)].filter(Boolean).join(', ');let st;
     if(g.in_a)st=PC('land','landed '+tm(g.in_a));
     else if(g.out_a)st=`${PC('air','in the air')} \u00b7 lands ${tm(g.in_e||g.in_s)}${late}`;
-    else if(inbDone(g))st=PC('land','should have landed about '+tm(g.in_e||g.in_s));
+    else if(inbDone(g))st=PC('land','landed '+tm(g.in_e||g.in_s)+' est.');
     else if(due&&Date.now()>due+5*6e4)st=`due ${tm(g.in_e||g.in_s)} \u00b7 <span style="color:#fbbf24">no update yet</span>`;
     else st=`${PC('wait','not departed')} \u00b7 due ${tm(g.in_e||g.in_s)}${late}`;
     h+=`<b>Inbound plane</b>${g.sure?'':' <span style="font-weight:400">(estimate)</span>'}<br>${W(g.ident.replace(/^([A-Z0-9]{2})(\d)/,'$1 $2'))} from ${g.from||'?'} \u00b7 ${st}${gate?'<br>'+(g.in_a?'At ':'Arrives ')+gate:''}<br>`}
