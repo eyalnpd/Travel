@@ -285,6 +285,32 @@ const liveDue = (rec, now) => {
   if (rec.ev.div && now > rec.ev.div.t + 30 * 60000) return false;
   return true;
 };
+// Near departure the aircraft that will really fly the flight broadcasts the flight's callsign.
+// If that is a different tail than the one we follow, the airline swapped planes: follow the new one and tell people.
+async function liveSwap(st, k, rec, now) {
+  if (!rec.cs || rec.csOk || rec.ev.off || now < rec.dep - 90 * 60000 || now > rec.dep + 180 * 60000) return null;
+  if (rec.csAt && now - rec.csAt < 3 * 60000) return null;
+  rec.csAt = now;
+  let list = [];
+  try {
+    const r = await fetch("https://api.adsb.lol/v2/callsign/" + rec.cs, { headers: { "User-Agent": "travel-status-relay", Accept: "application/json" } });
+    if (!r.ok) return null;
+    list = ((await r.json()).ac || []).filter((a) => a && a.r && a.lat != null && a.lon != null && String(a.flight || "").trim() === rec.cs && km(a.lat, a.lon, rec.O.lat, rec.O.lon) < 40);
+  } catch (e) { return null; }
+  if (!list.length) return null;
+  const nr = String(list[0].r).toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 8);
+  if (nr === rec.reg) { rec.csOk = true; return null; }
+  if (nr.length < 3) return null;
+  const k2 = "lv:" + nr + ":" + rec.O.c + rec.D.c;
+  const rec2 = { ...rec, reg: nr, ev: {}, st: {}, last: null, was: rec.reg, csOk: true, miss: 0 };
+  await st.put(k2, rec2); await st.delete(k);
+  await st.put("lvs:" + k.slice(3), { reg: nr, was: rec.reg, dep: rec.dep, at: now, exp: rec.exp });
+  for (const uid of Object.keys(rec.subs || {})) {
+    const u = await st.get("u:" + uid);
+    if (u && !u.blocked && (u.push || []).length) { if (await notify(st, u, rec.nm + ": plane swap", "Now " + nr + ", was " + rec.reg + ". The app is following the new plane.", now)) await st.put("u:" + uid, u); }
+  }
+  return k2;
+}
 async function runLive(st, now) {
   const all = await st.list({ prefix: "lv:" });
   let n = 0;
@@ -292,6 +318,7 @@ async function runLive(st, now) {
     if (now > rec.exp) { await st.delete(k); continue; }
     if (!liveDue(rec, now)) continue;
     if (n++ >= 15) break;
+    try { if (await liveSwap(st, k, rec, now)) continue; } catch (e) {}
     const fresh = await livePoll(st, rec, now);
     for (const e of fresh) {
       const msg = e === "push" ? [rec.nm + " pushed back", "Left the gate at " + rec.O.c + ", " + hhmm(rec.ev.push, rec.O.off)]
@@ -314,7 +341,7 @@ export async function handle(req, env, st) {
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 18, liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 19, liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
   if (p === "/cron") {
     if (!env.OWNER_CODE || req.headers.get("x-internal") !== env.OWNER_CODE) return J({ error: "notfound" }, 404);
     await faaPull(st, "events");
@@ -439,12 +466,13 @@ export async function handle(req, env, st) {
     if (rec && now - rec.at > 4 * 86400000) { await st.delete("inb:" + k); rec = null; }
     if (req.method === "POST") {
       const num = String(body.num || "");
-      if (!num) { if (rec && rec.by === id) await st.delete("inb:" + k); return J({ ok: true }); }
+      if (!num) { if (rec && rec.by === id && rec.num) await st.put("inb:" + k, { num: "", was: rec.num, by: id, name: rec.name || "", at: now }); return J({ ok: true }); }
       if (!/^\d{1,4}$/.test(num)) return J({ error: "path", message: "Flight numbers are digits only" }, 400);
-      await st.put("inb:" + k, { num, by: id, name: String(u.name || "").slice(0, 24), at: now });
+      const was = rec ? (rec.num && rec.num !== num ? rec.num : rec.was && rec.was !== num ? rec.was : "") : "";
+      await st.put("inb:" + k, { num, by: id, name: String(u.name || "").slice(0, 24), at: now, ...(was ? { was } : {}) });
       return J({ ok: true });
     }
-    return J(rec ? { ok: true, num: rec.num, name: rec.name || "", mine: rec.by === id } : { ok: true, num: "" });
+    return J(rec ? { ok: true, num: rec.num, name: rec.name || "", mine: rec.by === id, was: rec.was || "", at: rec.at } : { ok: true, num: "" });
   }
   if (p === "/live" && req.method === "POST") {
     const reg = String(body.reg || "").toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 8);
@@ -452,15 +480,18 @@ export async function handle(req, env, st) {
     const ap = (c, la, lo, off) => ({ c: String(c || "").slice(0, 3), lat: num(la), lon: num(lo), off: num(off) || 0 });
     const O = ap(body.o, body.olat, body.olon, body.ooff), D = ap(body.d, body.dlat, body.dlon, body.doff), dep = num(body.dep), arr = num(body.arr);
     if (reg.length < 3 || O.lat == null || O.lon == null || D.lat == null || D.lon == null || !dep) return J({ error: "live", message: "Not enough to follow this plane" }, 400);
-    const k = "lv:" + reg + ":" + O.c + D.c;
+    let k = "lv:" + reg + ":" + O.c + D.c, swap = null;
+    { const sp = await st.get("lvs:" + k.slice(3)); if (sp && Math.abs(sp.dep - dep) < 6 * 3600000) { swap = { reg: sp.reg, was: sp.was }; k = "lv:" + sp.reg + ":" + O.c + D.c; } else if (sp && now > sp.exp) await st.delete("lvs:" + k.slice(3)); }
     let rec = await st.get(k);
     if (!rec || Math.abs(rec.dep - dep) > 6 * 3600000) rec = { reg, O, D, dep, arr: arr || dep + 3 * 3600000, nm: String(body.nm || "").slice(0, 10), subs: {}, ev: {}, st: {}, last: null };
+    if (swap) rec.reg = swap.reg;
+    { const cs = String(body.cs || "").toUpperCase(); if (/^[A-Z]{3}\d{1,4}$/.test(cs)) rec.cs = cs; }
     rec.dep = dep; if (arr) rec.arr = arr; rec.fromH = body.from === 2 ? 2 : 5;
     rec.exp = Math.max(rec.arr, now) + 4 * 3600000;
     if (!rec.subs[id]) { if (Object.keys(rec.subs).length < 20) rec.subs[id] = 1; }
     if (liveDue(rec, now) && !(rec.polled && now - rec.polled < 45000)) await livePoll(st, rec, now);
     await st.put(k, rec);
-    return J({ ok: true, reg, ev: rec.ev, last: rec.last, miss: rec.miss || 0, feedErr: rec.feedErr === undefined ? null : rec.feedErr, now });
+    return J({ ok: true, reg: rec.reg, swap, ev: rec.ev, last: rec.last, miss: rec.miss || 0, feedErr: rec.feedErr === undefined ? null : rec.feedErr, now });
   }
   if (p === "/trip") {
     if (req.method === "GET") return J({ ok: true, watch: [], ...((await st.get("t:" + id)) || { flights: [], trip: null, ts: 0 }) });
