@@ -520,6 +520,7 @@ async function faFlight(st, env, now, ident, date, from, prevInb) {
 }
 // Trip flights registered by the apps: asked at three moments only (about 14 h, 3 h and 60 min before departure),
 // and not at all once the gate and the aircraft/inbound flight are already known.
+let FBD = null;
 const FA_CP = [[14 * 60, 180, "a"], [180, 60, "b"], [60, 0, "c"]];
 async function runFa(st, env, now) {
   if (!env.FA_KEY) return;
@@ -537,10 +538,12 @@ async function runFa(st, env, now) {
         const Fb = r.v && r.v.flight, lvb = [...(await st.list({ prefix: "lv:" }))].filter(([, q]) => q.nm === r.nm && Math.abs(q.dep - r.dep) < 6 * 3600000).sort((a, b) => (b[1].regAt || 0) - (a[1].regAt || 0))[0];
         const blind = lvb && (lvb[1].feedErr === 429 || ((await st.get("feedpause")) || 0) > now);
         const outT = Fb && Fb.out_a ? Date.parse(Fb.out_a) || 0 : now > r.dep + 25 * 60000 ? r.dep + 10 * 60000 : 0;
+        FBD = { k, blind: !!blind, lv: lvb ? lvb[0] : null, outT, mins: Math.round(mins) };
         if (blind && outT && now < r.dep + 12 * 3600000) {
           const [lk, q] = lvb, B = r.fb || { off: { n: 0, at: 0 }, land: { n: 0, at: 0 } };
           const inT = Fb && (Fb.on_e || Fb.in_e) ? Date.parse(Fb.on_e || Fb.in_e) || 0 : 0;
           const want = !q.ev.off && now > Math.max(outT + 20 * 60000, Fb && Fb.off_e ? (Date.parse(Fb.off_e) || 0) + 4 * 60000 : 0) ? "off" : q.ev.off && !q.ev.land && inT && now > inT + 3 * 60000 ? "land" : "";
+          FBD.want = want; FBD.B = B; FBD.inT = inT; FBD.n = n;
           if (want && B[want].n < 2 && now - B[want].at >= 15 * 60000 && n++ < 6) {
             B[want] = { n: B[want].n + 1, at: now }; r.fb = B;
             const x = await faFlight(st, env, now, r.ident, r.date, r.o, Fb && Fb.inbound);
@@ -593,14 +596,14 @@ export async function handle(req, env, st) {
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 35, cron: await (async () => { const k = await st.get("cronmark"); return k ? { ageS: Math.round((now - k.at) / 1000), steps: k.steps } : null; })(), faErr: (await st.get("faerr")) || null, fac: [...(await st.list({ prefix: "fac:" }))].map(([k, r]) => ({ k: k.slice(4), nm: r.nm, dep: r.dep, cp: Object.keys(r.cp || {}), push: r.push || null, fb: r.fb || null, last: r.last || null, has: !!(r.v && r.v.flight), out: !!(r.v && r.v.flight && r.v.flight.out_a), off: !!(r.v && r.v.flight && r.v.flight.off_a) })), feedPausedMin: Math.max(0, Math.round((((await st.get("feedpause")) || 0) - now) / 60000)), live: [...(await st.list({ prefix: "lv:" }))].map(([k, q]) => ({ k: k.slice(3), ev: Object.keys(q.ev || {}), lastAgeS: q.last ? Math.round((now - q.last.t) / 1000) : null, air: q.last ? !q.last.g : null, polledAgeS: q.polled ? Math.round((now - q.polled) / 1000) : null, nm: q.nm, dep: q.dep, regAt: q.regAt || 0, miss: q.miss || 0, feedErr: q.feedErr == null ? null : q.feedErr, depInMin: Math.round((q.dep - now) / 60000), cs: q.cs || null })), liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faKeySet: !!env.FA_KEY, fa: env.FA_KEY ? faPub((await st.get("fa")) || {}) : null, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 36, cron: await (async () => { const k = await st.get("cronmark"); return k ? { ageS: Math.round((now - k.at) / 1000), steps: k.steps } : null; })(), faErr: (await st.get("faerr")) || null, fac: [...(await st.list({ prefix: "fac:" }))].map(([k, r]) => ({ k: k.slice(4), nm: r.nm, dep: r.dep, cp: Object.keys(r.cp || {}), push: r.push || null, fb: r.fb || null, last: r.last || null, has: !!(r.v && r.v.flight), out: !!(r.v && r.v.flight && r.v.flight.out_a), off: !!(r.v && r.v.flight && r.v.flight.off_a) })), feedPausedMin: Math.max(0, Math.round((((await st.get("feedpause")) || 0) - now) / 60000)), live: [...(await st.list({ prefix: "lv:" }))].map(([k, q]) => ({ k: k.slice(3), ev: Object.keys(q.ev || {}), lastAgeS: q.last ? Math.round((now - q.last.t) / 1000) : null, air: q.last ? !q.last.g : null, polledAgeS: q.polled ? Math.round((now - q.polled) / 1000) : null, nm: q.nm, dep: q.dep, regAt: q.regAt || 0, miss: q.miss || 0, feedErr: q.feedErr == null ? null : q.feedErr, depInMin: Math.round((q.dep - now) / 60000), cs: q.cs || null })), liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faKeySet: !!env.FA_KEY, fa: env.FA_KEY ? faPub((await st.get("fa")) || {}) : null, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
   if (p === "/cron") {
     if (!env.OWNER_CODE || req.headers.get("x-internal") !== env.OWNER_CODE) return J({ error: "notfound" }, 404);
     const mark = { at: now, steps: [] };
     try { await faaPull(st, "events"); mark.steps.push("faa"); } catch (e) { mark.steps.push("faa!" + String(e).slice(0, 80)); }
     try { const o = MEM.get("faa:ops"); if (!o || now - o.at > 600000) await faaPull(st, "ops"); mark.steps.push("ops"); } catch (e) { mark.steps.push("ops!" + String(e).slice(0, 80)); }
     await st.put("cronmark", mark);
-    try { await runFa(st, env, now); } catch (e) { await st.put("faerr", { at: now, err: String(e).slice(0, 200) }); }
+    try { await runFa(st, env, now); mark.steps.push("fa " + JSON.stringify(FBD)); } catch (e) { await st.put("faerr", { at: now, err: String(e).slice(0, 200) }); }
     try { await runLive(st, now); } catch (e) { await st.put("liveerr", { at: now, err: String(e).slice(0, 200) }); }
     try { await runAlerts(env, st, now); } catch (e) { await st.put("alerterr", { at: now, err: String(e).slice(0, 200) }); }
     mark.steps.push("done " + (Date.now() - now) + "ms"); await st.put("cronmark", mark);
