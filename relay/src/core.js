@@ -316,7 +316,8 @@ function liveStep(rec, s, now) {
 async function livePoll(st, rec, now) {
   const s = await planeNow(rec.reg);
   rec.polled = now;
-  if (!s || s.err !== undefined) { rec.miss = (rec.miss || 0) + 1; if (s && s.err !== undefined) { rec.feedErr = s.err; if (s.err === 429) await st.put("feedpause", now + 10 * 60000); } return []; }
+  if (!s || s.err !== undefined) { rec.miss = (rec.miss || 0) + 1; if (s && s.err !== undefined) { rec.feedErr = s.err; if (s.err === 429) { await st.put("feedpause", now + 10 * 60000); const fb = await st.get("feedbad"); await st.put("feedbad", { since: fb && fb.since ? fb.since : now, last: now }); } } return []; }
+  if (rec.feedErr !== undefined) await st.delete("feedbad");
   rec.miss = 0; delete rec.feedErr;
   return liveStep(rec, s, now);
 }
@@ -596,7 +597,7 @@ export async function handle(req, env, st) {
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 38, cron: await (async () => { const k = await st.get("cronmark"); return k ? { ageS: Math.round((now - k.at) / 1000), steps: k.steps } : null; })(), faErr: (await st.get("faerr")) || null, fac: [...(await st.list({ prefix: "fac:" }))].map(([k, r]) => ({ k: k.slice(4), nm: r.nm, dep: r.dep, cp: Object.keys(r.cp || {}), push: r.push || null, fb: r.fb || null, last: r.last || null, has: !!(r.v && r.v.flight), out: !!(r.v && r.v.flight && r.v.flight.out_a), off: !!(r.v && r.v.flight && r.v.flight.off_a) })), feedPausedMin: Math.max(0, Math.round((((await st.get("feedpause")) || 0) - now) / 60000)), live: [...(await st.list({ prefix: "lv:" }))].map(([k, q]) => ({ k: k.slice(3), ev: Object.keys(q.ev || {}), lastAgeS: q.last ? Math.round((now - q.last.t) / 1000) : null, air: q.last ? !q.last.g : null, polledAgeS: q.polled ? Math.round((now - q.polled) / 1000) : null, nm: q.nm, dep: q.dep, regAt: q.regAt || 0, miss: q.miss || 0, feedErr: q.feedErr == null ? null : q.feedErr, depInMin: Math.round((q.dep - now) / 60000), cs: q.cs || null })), liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faKeySet: !!env.FA_KEY, fa: env.FA_KEY ? faPub((await st.get("fa")) || {}) : null, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 39, cron: await (async () => { const k = await st.get("cronmark"); return k ? { ageS: Math.round((now - k.at) / 1000), steps: k.steps } : null; })(), faErr: (await st.get("faerr")) || null, fac: [...(await st.list({ prefix: "fac:" }))].map(([k, r]) => ({ k: k.slice(4), nm: r.nm, dep: r.dep, cp: Object.keys(r.cp || {}), push: r.push || null, fb: r.fb || null, last: r.last || null, has: !!(r.v && r.v.flight), out: !!(r.v && r.v.flight && r.v.flight.out_a), off: !!(r.v && r.v.flight && r.v.flight.off_a) })), feedPausedMin: Math.max(0, Math.round((((await st.get("feedpause")) || 0) - now) / 60000)), live: [...(await st.list({ prefix: "lv:" }))].map(([k, q]) => ({ k: k.slice(3), ev: Object.keys(q.ev || {}), lastAgeS: q.last ? Math.round((now - q.last.t) / 1000) : null, air: q.last ? !q.last.g : null, polledAgeS: q.polled ? Math.round((now - q.polled) / 1000) : null, nm: q.nm, dep: q.dep, regAt: q.regAt || 0, miss: q.miss || 0, feedErr: q.feedErr == null ? null : q.feedErr, depInMin: Math.round((q.dep - now) / 60000), cs: q.cs || null })), liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faKeySet: !!env.FA_KEY, fa: env.FA_KEY ? faPub((await st.get("fa")) || {}) : null, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
   if (p === "/cron") {
     if (!env.OWNER_CODE || req.headers.get("x-internal") !== env.OWNER_CODE) return J({ error: "notfound" }, 404);
     const mark = { at: now, steps: [] };
@@ -870,7 +871,7 @@ export async function handle(req, env, st) {
     out.sort((a, b) => (b.owner - a.owner) || ((b.last || 0) - (a.last || 0)));
     const tt = (await st.get("tot")) || { calls: 0, units: 0, day: "", dcalls: 0, dunits: 0, since: now };
     const td = tt.day === day(now);
-    return J({ ok: true, people: out, cap: DAY_CAP, total: { calls: tt.calls, units: tt.units, todayCalls: td ? tt.dcalls : 0, todayUnits: td ? tt.dunits : 0, since: tt.since } });
+    return J({ ok: true, people: out, cap: DAY_CAP, total: { calls: tt.calls, units: tt.units, todayCalls: td ? tt.dcalls : 0, todayUnits: td ? tt.dunits : 0, since: tt.since }, fa: env.FA_KEY ? faPub((await st.get("fa")) || { month: faMonth(now) }) : null, sig: (await st.get("feedbad")) || null });
   }
   if (req.method !== "POST") return J({ error: "notfound" }, 404);
   if (p === "/admin/invite") {
