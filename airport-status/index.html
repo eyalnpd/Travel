@@ -149,7 +149,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v1.09.5 · Dec 22, 2026';
+const VERSION='beta v1.09.6 · Dec 22, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -816,7 +816,7 @@ function peopleUi(){const b=$('people');if(!b||!ocode)return;{const ae=document.
   h+='<div class="note">Block stops live flight data for that person at once. Unblock restores it. Flight alerts check a person\u2019s trip in the background and use units (2 per check); FAA alerts are free and on for everyone. The daily limit resets at midnight Eastern. Only you see this list.</div>';b.innerHTML=h}
 async function verCheck(){try{const r=await fetch('sw.js?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const m=/apt-(v[\d.]+)/.exec(await r.text());const cur=(VERSION.match(/v[\d.]+/)||[''])[0];const vn=v=>String(v).replace(/^v/,'').split('.').map(Number),newer=(a,b)=>{const x=vn(a),y=vn(b);for(let i=0;i<3;i++){if((x[i]||0)!==(y[i]||0))return (x[i]||0)>(y[i]||0)}return false};
   // only ever offer a HIGHER version: right after a release the host can still hand out the previous file for a few minutes
-  if(m&&newer(m[1],cur)){$('upd').hidden=false;$('upd').style.display='block';$('upd').textContent='New version '+m[1]+' is ready \u00b7 tap to update'}}catch(e){}}
+  if(m&&newer(m[1],cur)){$('upd').hidden=false;$('upd').style.display='block';$('upd').textContent='Tap for new version'}}catch(e){}}
 document.addEventListener('click',e=>{if(e.target.id==='gotr'){e.preventDefault();document.querySelector('.seg [data-v=tr]').click()}if(e.target.closest('#kgo')){e.preventDefault();if(FOL)return;document.querySelector('.seg [data-v=set]').click()}});
 let trip=FOL?null:ld('trip',null);
 const lastLeg=()=>{const o=ordered();return o.length?o[o.length-1]:null};
