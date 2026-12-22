@@ -3,6 +3,7 @@
 const APP = "https://eyalnpd.github.io/Travel/airport-status/";
 const ORIGINS = ["https://eyalnpd.github.io"];
 const UP = "https://prod.api.market/api/v1/aedbx/aerodatabox";
+const ALL_CAP = 600;  // flight data units the whole app may use per day, everyone and the background checks together
 const DAY_CAP = 80; // default flight data units one person may use per day; the owner can change it per person
 const capOf = (u) => (Number.isFinite(u.cap) ? u.cap : DAY_CAP);
 const OK_PATH = /^\/(flights\/(number|reg|airports\/iata)|airports\/iata)\/[A-Za-z0-9\-\/:.]+$/;
@@ -91,6 +92,7 @@ async function faaPull(st, which) {
   return false;
 }
 const utc = (o) => { const u = o && o.utc; if (!u) return null; const d = Date.parse(u.trim().replace(" ", "T")); return isNaN(d) ? null : d; };
+const allUsed = async (st, now) => { const t = await st.get("tot"); return t && t.day === day(now) ? t.dunits || 0 : 0; };
 async function addTotal(st, now, c, ok) {
   const tt = (await st.get("tot")) || { calls: 0, units: 0, day: "", dcalls: 0, dunits: 0, since: now };
   if (tt.day !== day(now)) { tt.day = day(now); tt.dcalls = 0; tt.dunits = 0; }
@@ -199,6 +201,7 @@ async function runAlerts(env, st, now) {
         const iv = h > 2 ? 15 : 10;
         if (now - (s.t || 0) < iv * 60000) continue;
         if (id !== "owner" && u.day === day(now) && (u.units || 0) + 2 > capOf(u)) break;
+        if ((await allUsed(st, now)) + 2 > ALL_CAP * 0.8) break;   // background checks stop at 80% so people opening the app still get answers
         budget--;
         const path = "/flights/number/" + f.c + f.n + "/" + f.date, qs = "?dateLocalRole=Both";
         let list = null;
@@ -252,17 +255,31 @@ const hhmm = (t, off) => { const d = new Date(t + (off || 0) * 60000), h = d.get
 // Each has its own allowance, so: count every lookup, stop using a feed for a while when it says "too many",
 // and keep the main feed under a self-imposed daily budget so it can never run dry again.
 const FEEDS = [
-  { id: "lol", budget: 420, url: (q) => "https://api.adsb.lol/v2/" + q },
+  { id: "lol", budget: 480, url: (q) => "https://api.adsb.lol/v2/" + q },
   { id: "live", budget: 2000, url: (q) => "https://api.airplanes.live/v2/" + q },
   { id: "fi", budget: 2000, url: (q) => { const p = q.split("/"); return "https://opendata.adsb.fi/api/" + (p[0] === "reg" ? "v2/registration/" + p[1] : p[0] === "callsign" ? "v2/callsign/" + p[1] : "v3/lat/" + p[1] + "/lon/" + p[2] + "/dist/" + p[3]); } },
 ];
-const FEEDN = { day: "", n: {}, cool: {}, err: {}, loaded: false };
-async function sigFetch(q) {
+const FEEDN = { day: "", n: {}, cool: {}, err: {}, loaded: false, min: 0, minN: 0, held: {} };
+// Guards. The main feed allows about 500 lookups a day. Every lookup has a priority, and the less important ones
+// are cut off first, so a watched tail or a curious user can never use up what a departure or a landing needs:
+//   1 = a trip flight around its departure or landing   (may use the day up to 480)
+//   2 = ordinary position checks of a trip flight        (up to 380)
+//   3 = plane-swap checks, inbound-flight lookups        (up to 280)
+//   4 = watched tail numbers                             (up to 180)
+// And never more than 8 lookups in one minute, whatever asks (priority 1 excepted): a loop cannot drain the day.
+const SIG_TIER = { 1: 480, 2: 380, 3: 280, 4: 180 }, SIG_MIN = 8;
+async function sigFetch(q, prio) {
+  prio = prio || 2;
   const now = Date.now(), day = new Date(now).toISOString().slice(0, 10);
-  if (FEEDN.day !== day) { FEEDN.day = day; FEEDN.n = {}; FEEDN.cool = {}; FEEDN.err = {}; }
-  let last = 0;
+  if (FEEDN.day !== day) { FEEDN.day = day; FEEDN.n = {}; FEEDN.cool = {}; FEEDN.err = {}; FEEDN.held = {}; }
+  const mn = Math.floor(now / 60000);
+  if (FEEDN.min !== mn) { FEEDN.min = mn; FEEDN.minN = 0; }
+  if (prio > 1 && FEEDN.minN >= SIG_MIN) { FEEDN.held.burst = (FEEDN.held.burst || 0) + 1; return { ok: false, status: -1 }; }
+  let last = 0, held = false, tried = false;
   for (const f of FEEDS) {
-    if ((FEEDN.cool[f.id] || 0) > now || (FEEDN.n[f.id] || 0) >= f.budget) continue;
+    if ((FEEDN.cool[f.id] || 0) > now) continue;
+    if ((FEEDN.n[f.id] || 0) >= (f.id === "lol" ? SIG_TIER[prio] || 380 : f.budget)) { if (f.id === "lol") held = true; continue; }
+    tried = true; FEEDN.minN++;
     FEEDN.n[f.id] = (FEEDN.n[f.id] || 0) + 1;
     try {
       const r = await fetch(f.url(q), { headers: { "User-Agent": "travel-status-relay", Accept: "application/json" } });
@@ -271,11 +288,12 @@ async function sigFetch(q) {
       return { ok: true, feed: f.id, j: { ac: j.ac || j.aircraft || [] } };
     } catch (e) { last = last || 0; FEEDN.err[f.id] = { s: 0, at: now }; FEEDN.cool[f.id] = now + 5 * 60000; }
   }
+  if (held && !tried) { FEEDN.held["p" + prio] = (FEEDN.held["p" + prio] || 0) + 1; return { ok: false, status: -1 }; }   // our own budget said no: not a refusal by the feed
   return { ok: false, status: last || 429 };
 }
-async function planeNow(reg) {
+async function planeNow(reg, prio) {
   try {
-    const r = await sigFetch("reg/" + encodeURIComponent(reg));
+    const r = await sigFetch("reg/" + encodeURIComponent(reg), prio);
     if (!r.ok) return { err: r.status };
     const j = r.j, a = (j.ac || [])[0];
     if (!a) return null;
@@ -338,8 +356,8 @@ function liveStep(rec, s, now) {
   rec.last = { t: now, g: s.g, gs: s.gs, alt: s.alt, lat: s.lat, lon: s.lon };
   return fresh;
 }
-async function livePoll(st, rec, now) {
-  const s = await planeNow(rec.reg);
+async function livePoll(st, rec, now, prio) {
+  const s = await planeNow(rec.reg, prio);
   rec.polled = now;
   if (!s || s.err !== undefined) { rec.miss = (rec.miss || 0) + 1; if (s && s.err !== undefined) { rec.feedErr = s.err; if (s.err === 429) { await st.put("feedpause", now + 10 * 60000); const fb = await st.get("feedbad"); await st.put("feedbad", { since: fb && fb.since ? fb.since : now, last: now }); } } return []; }
   if (rec.feedErr !== undefined) await st.delete("feedbad");
@@ -358,20 +376,20 @@ const liveDue = (rec, now) => {
 // If that is a different tail than the one we follow, the airline swapped planes: follow the new one and tell people.
 // Airlines often fly a flight under its number plus a letter ("UAL453T"), so an exact callsign lookup misses it.
 // Ask for the exact callsign first, then look at the traffic around the given airports and match number + optional letter.
-async function findCs(cs, pts) {
+async function findCs(cs, pts, prio) {
   const m = /^([A-Z]{3})0*(\d{1,4})$/.exec(cs || "");
   if (!m) return [];
   const re = new RegExp("^" + m[1] + "0*" + m[2] + "[A-Z]?$"), H = { headers: { "User-Agent": "travel-status-relay", Accept: "application/json" } };
   const pick = (j) => (j.ac || []).filter((a) => a && a.r && a.lat != null && a.lon != null && re.test(String(a.flight || "").trim()));
   const urls = ["callsign/" + cs].concat((pts || []).filter((q) => q && q[0] != null && q[1] != null).map((q) => "point/" + q[0] + "/" + q[1] + "/" + q[2]));
   for (const u of urls) {
-    try { const r = await sigFetch(u); if (!r.ok) continue; const got = pick(r.j); if (got.length) return got; } catch (e) {}
+    try { const r = await sigFetch(u, prio || 3); if (!r.ok) continue; const got = pick(r.j); if (got.length) return got; } catch (e) {}
   }
   return [];
 }
 async function liveSwap(st, k, rec, now) {
-  if (!rec.cs || rec.csOk || rec.ev.off || now < rec.dep - 90 * 60000 || now > rec.dep + 180 * 60000) return null;
-  if (rec.csAt && now - rec.csAt < 3 * 60000) return null;
+  if (!rec.cs || rec.csOk || rec.ev.off || now < rec.dep - 60 * 60000 || now > rec.dep + 30 * 60000) return null;
+  if (rec.csAt && now - rec.csAt < 5 * 60000) return null;
   rec.csAt = now;
   const list = (await findCs(rec.cs, [[rec.O.lat, rec.O.lon, 25]])).filter((a) => km(a.lat, a.lon, rec.O.lat, rec.O.lon) < 40);
   if (!list.length) return null;
@@ -428,7 +446,7 @@ async function runWatch(st, now) {
     if (r.at && now - r.at < (r.air ? 5 : 10) * 60000 - 20000) continue;
     if (n++ >= 6) break;
     r.at = now;
-    const s = await planeNow(r.reg), heard = s && s.err === undefined;
+    const s = await planeNow(r.reg, 4), heard = s && s.err === undefined;
     let msg = null;
     if (heard) {
       const up = !s.g && s.alt > 300 && s.gs > 50;
@@ -449,6 +467,7 @@ async function runWatch(st, now) {
     }
   }
 }
+const FASTK = new Set();
 async function runLive(st, now) {
   // the free feed allows a fixed number of lookups a day: when it says "too many", stop asking for ten minutes
   if (((await st.get("feedpause")) || 0) > now) return;
@@ -467,10 +486,11 @@ async function runLive(st, now) {
       const L = rec.last, fast = (now > rec.dep - 10 * 60000 && now < rec.dep + 45 * 60000 && !rec.ev.off) || (rec.ev.off && !rec.ev.land && !rec.ev.div && L && !L.g && km(L.lat, L.lon, rec.D.lat, rec.D.lon) < 250) || (rec.ev.land && !rec.ev.gate) || (rec.ev.in_land && !rec.ev.in_park) || (!rec.ev.off && L && !L.g && km(L.lat, L.lon, rec.O.lat, rec.O.lon) < 80);
       const slow = rec.ev.off && !rec.ev.land && !rec.ev.div ? 600000 : 170000;
       if (!fast && rec.polled && now - rec.polled < slow) continue;
+      if (fast) FASTK.add(k); else FASTK.delete(k);
     }
     if (n++ >= 15) break;
     try { if (await liveSwap(st, k, rec, now)) continue; } catch (e) {}
-    const fresh = await livePoll(st, rec, now);
+    const fresh = await livePoll(st, rec, now, FASTK.has(k) ? 1 : 2);
     for (const e of fresh) {
       const msg = e === "push" ? [rec.nm + " pushed back", "Left the gate at " + rec.O.c + ", " + hhmm(rec.ev.push, rec.O.off)]
         : e === "off" ? [rec.nm + " took off", hhmm(rec.ev.off, rec.O.off) + " from " + rec.O.c]
@@ -487,11 +507,11 @@ async function runLive(st, now) {
   }
 }
 
-const SIG = new Map();
+const SIG = new Map(), SIG_USER = 40;   // inbound-flight lookups one person may cause per day
 // ---- FlightAware (second source). Hard rule: never spend past the free monthly allowance.
 // The limit sits below $5 on purpose. Spend is read from FlightAware's own usage figure, and every call made since
 // that reading is counted at a deliberately high price, so the estimate can only be too cautious.
-const FA_URL = "https://aeroapi.flightaware.com/aeroapi", FA_LIMIT = 4.5, FA_CALL = 0.02;
+const FA_URL = "https://aeroapi.flightaware.com/aeroapi", FA_LIMIT = 4.5, FA_CALL = 0.02, FA_DAY = 30, FA_MIN = 5;   // never more than 30 calls a day or 5 a minute, whatever asks
 const faMonth = (now) => new Date(now).toISOString().slice(0, 7);
 async function faBudget(st, env, now) {
   let b = (await st.get("fa")) || {};
@@ -511,6 +531,11 @@ async function faBudget(st, env, now) {
 async function faGet(st, env, now, path) {
   const b = await faBudget(st, env, now);
   if (b.spent + FA_CALL > FA_LIMIT) { await st.put("fa", b); return { stop: true, b }; }
+  { const d = new Date(now).toISOString().slice(0, 10), mn = Math.floor(now / 60000);
+    if (b.day !== d) { b.day = d; b.dcalls = 0; }
+    if (b.min !== mn) { b.min = mn; b.mcalls = 0; }
+    if ((b.dcalls || 0) >= FA_DAY || (b.mcalls || 0) >= FA_MIN) { b.held = (b.held || 0) + 1; await st.put("fa", b); return { stop: true, b }; }
+    b.dcalls = (b.dcalls || 0) + 1; b.mcalls = (b.mcalls || 0) + 1; }
   b.calls = (b.calls || 0) + 1; b.since = (b.since || 0) + 1; b.spent = Math.round((b.spent + FA_CALL) * 1000) / 1000;
   await st.put("fa", b);
   try {
@@ -519,7 +544,7 @@ async function faGet(st, env, now, path) {
     return { j: await r.json(), b };
   } catch (e) { return { err: 0, b }; }
 }
-const faPub = (b) => ({ month: b.month, spent: b.spent || 0, limit: FA_LIMIT, calls: b.calls || 0, billed: b.real, usageCheck: b.usageStatus == null ? null : b.usageStatus });
+const faPub = (b) => ({ today: b.day === new Date().toISOString().slice(0, 10) ? b.dcalls || 0 : 0, dayLimit: FA_DAY, held: b.held || 0, month: b.month, spent: b.spent || 0, limit: FA_LIMIT, calls: b.calls || 0, billed: b.real, usageCheck: b.usageStatus == null ? null : b.usageStatus });
 const FAMEM = new Map();
 // one flight as FlightAware sees it (1 call, 2 when an inbound flight has to be named). Returns { v } | { stop } | { err }.
 async function faFlight(st, env, now, ident, date, from, prevInb) {
@@ -622,7 +647,7 @@ export async function handle(req, env, st) {
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 41, feeds: { day: FEEDN.day, used: FEEDN.n, budget: Object.fromEntries(FEEDS.map((f) => [f.id, f.budget])), restingMin: Object.fromEntries(Object.entries(FEEDN.cool).map(([k, v]) => [k, Math.max(0, Math.round((v - now) / 60000))])), lastErr: FEEDN.err }, cron: await (async () => { const k = await st.get("cronmark"); return k ? { ageS: Math.round((now - k.at) / 1000), steps: k.steps } : null; })(), faErr: (await st.get("faerr")) || null, fac: [...(await st.list({ prefix: "fac:" }))].map(([k, r]) => ({ k: k.slice(4), nm: r.nm, dep: r.dep, cp: Object.keys(r.cp || {}), push: r.push || null, fb: r.fb || null, last: r.last || null, has: !!(r.v && r.v.flight), out: !!(r.v && r.v.flight && r.v.flight.out_a), off: !!(r.v && r.v.flight && r.v.flight.off_a) })), feedPausedMin: Math.max(0, Math.round((((await st.get("feedpause")) || 0) - now) / 60000)), live: [...(await st.list({ prefix: "lv:" }))].map(([k, q]) => ({ k: k.slice(3), ev: Object.keys(q.ev || {}), lastAgeS: q.last ? Math.round((now - q.last.t) / 1000) : null, air: q.last ? !q.last.g : null, polledAgeS: q.polled ? Math.round((now - q.polled) / 1000) : null, nm: q.nm, dep: q.dep, regAt: q.regAt || 0, miss: q.miss || 0, feedErr: q.feedErr == null ? null : q.feedErr, depInMin: Math.round((q.dep - now) / 60000), cs: q.cs || null })), liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faKeySet: !!env.FA_KEY, fa: env.FA_KEY ? faPub((await st.get("fa")) || {}) : null, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 42, guards: { signal: { tiers: SIG_TIER, perMinute: SIG_MIN, perPersonLookups: SIG_USER, held: FEEDN.held }, flightData: { allPerDay: ALL_CAP, usedToday: await allUsed(st, now), perPerson: DAY_CAP }, flightAware: { perMonthUSD: FA_LIMIT, perDay: FA_DAY, perMinute: FA_MIN } }, feeds: { day: FEEDN.day, used: FEEDN.n, budget: Object.fromEntries(FEEDS.map((f) => [f.id, f.budget])), restingMin: Object.fromEntries(Object.entries(FEEDN.cool).map(([k, v]) => [k, Math.max(0, Math.round((v - now) / 60000))])), lastErr: FEEDN.err }, cron: await (async () => { const k = await st.get("cronmark"); return k ? { ageS: Math.round((now - k.at) / 1000), steps: k.steps } : null; })(), faErr: (await st.get("faerr")) || null, fac: [...(await st.list({ prefix: "fac:" }))].map(([k, r]) => ({ k: k.slice(4), nm: r.nm, dep: r.dep, cp: Object.keys(r.cp || {}), push: r.push || null, fb: r.fb || null, last: r.last || null, has: !!(r.v && r.v.flight), out: !!(r.v && r.v.flight && r.v.flight.out_a), off: !!(r.v && r.v.flight && r.v.flight.off_a) })), feedPausedMin: Math.max(0, Math.round((((await st.get("feedpause")) || 0) - now) / 60000)), live: [...(await st.list({ prefix: "lv:" }))].map(([k, q]) => ({ k: k.slice(3), ev: Object.keys(q.ev || {}), lastAgeS: q.last ? Math.round((now - q.last.t) / 1000) : null, air: q.last ? !q.last.g : null, polledAgeS: q.polled ? Math.round((now - q.polled) / 1000) : null, nm: q.nm, dep: q.dep, regAt: q.regAt || 0, miss: q.miss || 0, feedErr: q.feedErr == null ? null : q.feedErr, depInMin: Math.round((q.dep - now) / 60000), cs: q.cs || null })), liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faKeySet: !!env.FA_KEY, fa: env.FA_KEY ? faPub((await st.get("fa")) || {}) : null, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
   if (p === "/cron") {
     if (!env.OWNER_CODE || req.headers.get("x-internal") !== env.OWNER_CODE) return J({ error: "notfound" }, 404);
     const mark = { at: now, steps: [] };
@@ -666,11 +691,13 @@ export async function handle(req, env, st) {
     if (!m || req.method !== "GET" || !(tr.flights || []).some((f) => f.c + f.n === m[1] && f.date === m[2])) return J({ error: "path", message: "Not part of this trip" }, 400);
     const path = p.slice(4), ck = path + url.search;
     let c = cget(ck, 300);
+    if (!c && (await allUsed(st, now)) + 2 > ALL_CAP) return J({ error: "cap", message: "The app has used its flight data for today. Back tomorrow." }, 429);
     if (!c) {
       const r = await fetch(UP + path + url.search, { headers: { "x-api-market-key": env.FLIGHT_KEY, accept: "application/json" } });
       c = { status: r.status, body: await r.text(), ct: r.headers.get("content-type") || "application/json" };
       if (r.ok || r.status === 204 || r.status === 404) cset(ck, c);
       note(su, "followers checked " + m[1], r.ok ? 2 : 0, now);
+      await addTotal(st, now, 2, r.ok);
       await st.put("u:" + sid, su);
       await addTotal(st, now, 2, r.ok);
     }
@@ -716,6 +743,7 @@ export async function handle(req, env, st) {
     const c = cost(path);
     if (u.day === day(now) && !owner && (u.units || 0) + c > capOf(u)) return J({ error: "cap", message: "Daily limit reached. Try again tomorrow." }, 429);
     const ck = path + url.search, hit = cget(ck, ttl(path));
+    if (!hit && (await allUsed(st, now)) + c > ALL_CAP) return J({ error: "cap", message: "The app has used its flight data for today. Back tomorrow." }, 429);
     if (hit) {
       note(u, what(path), 0, now, hit.status === 200 ? brief(path, hit.body) : null);
       await st.put("u:" + id, u);
@@ -773,8 +801,11 @@ export async function handle(req, env, st) {
     if (hit && now - hit.at < 45000) return J(hit.v);
     let v = { ac: [] };
     try {
-      const r = await sigFetch(q);
-      if (!r.ok) return J({ error: "feed", message: "Feed " + r.status }, 502);
+      if (u.sigDay !== day(now)) { u.sigDay = day(now); u.sigN = 0; }
+      if (!owner && (u.sigN || 0) >= SIG_USER) return J({ error: "cap", message: "Daily limit reached. Try again tomorrow." }, 429);
+      u.sigN = (u.sigN || 0) + 1; await st.put("u:" + id, u);
+      const r = await sigFetch(q, 3);
+      if (!r.ok) return J({ error: "feed", message: r.status === -1 ? "Saving today's lookups for departures and landings" : "Feed " + r.status }, 502);
       const j = r.j;
       v = { ac: (j.ac || []).slice(0, 400).map((a) => ({ r: a.r, flight: a.flight, lat: a.lat, lon: a.lon, alt_baro: a.alt_baro, gs: a.gs, t: a.t, seen_pos: a.seen_pos })) };
     } catch (e) { return J({ error: "feed", message: "Feed unreachable" }, 502); }
@@ -837,7 +868,7 @@ export async function handle(req, env, st) {
     rec.regAt = now; rec.dep = dep; if (arr) rec.arr = arr; rec.fromH = body.from === 2 ? 2 : 5;
     rec.exp = Math.max(rec.arr, now) + 4 * 3600000;
     if (!rec.subs[id]) { if (Object.keys(rec.subs).length < 20) rec.subs[id] = 1; }
-    if (liveDue(rec, now) && !(rec.polled && now - rec.polled < 60000) && !(((await st.get("feedpause")) || 0) > now)) await livePoll(st, rec, now);
+    if (liveDue(rec, now) && !rec.polled && !(((await st.get("feedpause")) || 0) > now)) await livePoll(st, rec, now, 2);   // only the first look; after that the relay's own schedule decides, however many apps are open
     { const cur = await st.get(k); if (cur && cur.ev) rec.ev = { ...cur.ev, ...rec.ev }; }   // an event written meanwhile by the scheduled check is kept
     await st.put(k, rec);
     return J({ ok: true, reg: rec.reg, swap, tail, ev: rec.ev, last: rec.last, miss: rec.miss || 0, feedErr: rec.feedErr === undefined ? null : rec.feedErr, now });
