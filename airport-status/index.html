@@ -118,8 +118,6 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="fr"><div class="lbl" style="margin-top:26px">Current trip</div>
 <button class="go" id="clr" style="background:#22305a;color:#dfe7ff">Clear current trip</button>
 <div class="note" id="clrn" style="margin-top:8px">Removes tracked flights, starred airports and the last search. Your key and your airport stay.</div></div>
-<div class="fr"><div class="lbl" style="margin-top:26px">Your name</div>
-<div class="two"><input class="in" id="unm" type="text" maxlength="30" autocomplete="off" placeholder="Your name" style="margin:0"><button class="chip" id="unsave">Save</button></div></div>
 <div class="fr"><div class="lbl" style="margin-top:26px">Live flight data</div>
 <div class="note" id="rst" style="margin-top:0"></div>
 <div id="ibox"><div class="two" style="margin-top:10px"><input class="in" id="icode" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Invite code" style="margin:0"><button class="chip on" id="isave" style="background:#2b4fff;color:#fff">Connect</button></div></div></div>
@@ -138,6 +136,8 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div id="obox" class="fr"><div class="lbl" style="margin-top:26px">Owner access</div>
 <div class="two"><input class="in" id="oin" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-1p-ignore data-lpignore="true" placeholder="Owner code" style="margin:0;-webkit-text-security:disc"><button class="chip" id="ounl">Unlock</button></div>
 <div class="note" id="ost">Only for the person who runs this app.</div></div>
+<div class="fr"><div class="lbl" style="margin-top:26px">Your name</div>
+<div class="two"><input class="in" id="unm" type="text" maxlength="30" autocomplete="off" placeholder="Your name" style="margin:0"><button class="chip" id="unsave">Save</button></div></div>
 <div id="people" hidden></div>
 </div>
 <div id="tip" hidden></div>
@@ -150,7 +150,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v1.11.7 · Dec 22, 2026';
+const VERSION='beta v1.11.8 · Dec 22, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
