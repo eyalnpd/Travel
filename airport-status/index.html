@@ -149,7 +149,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v1.09.1 · Dec 21, 2026';
+const VERSION='beta v1.09.2 · Dec 22, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -556,11 +556,11 @@ const inbDue=g=>{if(!g||!g.ident||inbDone(g))return 0;const now=Date.now(),out=D
 // the free feed cannot be read by a web page directly, so ask through the relay
 const sigGet=async q=>{if(relayOn()&&(ocode||uid))return await rcall('/sig?p='+encodeURIComponent(q));const r=await fetch('https://api.adsb.lol/v2/'+q);if(!r.ok)throw new Error('feed');return await r.json()};
 // second source (FlightAware, through the relay): only fills what the first source left empty
-function faFill(l){const f=l&&l.fa;if(!f)return;if(!l.gate_o&&f.gate_o)l.gate_o=f.gate_o;if(!l.gate_d&&f.gate_d)l.gate_d=f.gate_d;if(!l.term_o&&f.term_o)l.term_o=f.term_o;if(!l.term_d&&f.term_d)l.term_d=f.term_d;if(!l.belt&&f.bag)l.belt=f.bag;if(!l.reg&&f.reg)l.reg=f.reg}
+function faFill(l){const f=l&&l.fa;if(!f)return;if(!l.gate_o&&f.gate_o)l.gate_o=f.gate_o;if(!l.gate_d&&f.gate_d)l.gate_d=f.gate_d;if(!l.term_o&&f.term_o)l.term_o=f.term_o;if(!l.term_d&&f.term_d)l.term_d=f.term_d;if(!l.belt&&f.bag)l.belt=f.bag;if(!l.reg&&f.reg)l.reg=f.reg;if(f.out_a&&!l.in_a){const a=Date.parse(f.out_a),b=l.out_a?Date.parse(l.out_a):0;if(a&&(!b||Math.abs(a-b)>=3*6e4)){l.out_a=f.out_a;l.faOut=1;if(l.out_s)l.dep_delay=Math.round((a-Date.parse(l.out_s))/1000)}if(l.faOut&&f.in_e)l.in_e=f.in_e}}
 async function faLoad(){if(FOL||!relayOn()||!(ocode||uid))return;let ch=false;
-  for(const x of saved){const k=fkey(x),L=legsOf(x),l=L&&L[0];if(!l||l.out_a||l.cancelled||!l.out_s)continue;const a=AIR.find(q=>q[0]===x.c);if(!a)continue;
+  for(const x of saved){const k=fkey(x),L=legsOf(x),l=L&&L[0];if(!l||l.cancelled||!l.out_s)continue;if(l.out_a&&((l.fa&&l.fa.out_a)||Date.now()-Date.parse(l.out_a)>45*6e4)){faFill(l);continue}const a=AIR.find(q=>q[0]===x.c);if(!a)continue;
     {const dp=Date.parse(l.out_e||l.out_s),near=dp&&Date.now()>dp-5*6e4&&Date.now()<dp+60*6e4;if(l.faAt&&Date.now()-l.faAt<(near?2:10)*6e4)continue}l.faAt=Date.now();
-    try{const j=await rcall('/fa/reg',{k,ident:a[2]+x.n,o:l.from,dep:Date.parse(l.out_s)});if(j.v){const b4=JSON.stringify([l.gate_o,l.gate_d,l.belt,l.reg,l.fa&&l.fa.out_a]);l.fa=j.v;faFill(l);if(JSON.stringify([l.gate_o,l.gate_d,l.belt,l.reg,l.fa&&l.fa.out_a])!==b4)ch=true;
+    try{const j=await rcall('/fa/reg',{k,ident:a[2]+x.n,o:l.from,dep:Date.parse(l.out_s)});if(j.v){const b4=JSON.stringify([l.gate_o,l.gate_d,l.belt,l.reg,l.fa&&l.fa.out_a,l.fa&&l.fa.off_e]);l.fa=j.v;faFill(l);if(JSON.stringify([l.gate_o,l.gate_d,l.belt,l.reg,l.fa&&l.fa.out_a,l.fa&&l.fa.off_e])!==b4)ch=true;
         // the inbound flight, named by the second source: add it by itself unless someone already typed one
         const ib=j.v.inbound,num=ib&&ib.ident&&String(ib.ident).slice(0,2)===x.c?String(ib.ident).slice(2).replace(/\D/g,''):'';
         if(num&&(!(l.guess&&l.guess.typed)||(l.guess.by==='auto'&&String(l.guess.ident).slice(2)!==num))&&!(l.chain&&l.chain[0])&&l.faInb!==num&&num!==l.inbSkip){l.faInb=num;await addInbound(k,num,'auto');l.inbErr='';ch=true}}}catch(e){}}
@@ -666,7 +666,7 @@ function liveBlock(x,l){const v=LVD[fkey(x)];if(!v||FOL||!liveOn(l))return '';co
   const row=(st,title,t,opt)=>{opt=opt||{};const c=st==='known'?G:st==='now'?'#60a5fa':'#3a4670';
     const dot=`<div style="flex:0 0 12px;height:12px;border-radius:50%;margin-top:4px;box-sizing:border-box;${st==='known'||st==='now'?'background:'+c:'border:2px '+(st==='none'?'dashed':'solid')+' '+c}${st==='now'?';box-shadow:0 0 0 4px '+c+'33':''}"></div>`;
     const tt=t?(st==='known'&&!opt.est?` <span style="font-weight:700;color:${G}">${fmt(t)}</span>`:` <span style="font-weight:600;color:${MU}">${fmt(t)} <span style="font-size:11px;color:#fbbf24">est.</span></span>`):'';
-    const right=st==='known'||st==='now'||t?'':st==='none'?'<span style="font-size:11px;color:#7f8bb0;white-space:nowrap">Not reporting</span>':`<span style="font-size:11px;color:${MU}">not yet</span>`;
+    const right=opt.right?opt.right:st==='known'||st==='now'||t?'':st==='none'?'<span style="font-size:11px;color:#7f8bb0;white-space:nowrap">Not reporting</span>':`<span style="font-size:11px;color:${MU}">not yet</span>`;
     return `<div style="display:flex;gap:10px;align-items:flex-start">${dot}<div style="flex:1"><div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><span style="font-size:14px;font-weight:${st==='now'?800:600};color:${st==='known'||st==='now'?'var(--tx)':MU}">${title}${tt}</span>${right}</div>${opt.sub?`<div style="font-size:12px;color:${MU}">${opt.sub}</div>`:''}</div></div>`};
   // known time, else estimate, else nothing
   const ev1=(title,known,est,past,opt)=>known?row('known',title,known,opt):est?row(past?'none':'wait',title,est,opt):row(past?'none':'wait',title,0,opt);
@@ -684,7 +684,8 @@ function liveBlock(x,l){const v=LVD[fkey(x)];if(!v||FOL||!liveOn(l))return '';co
   if(!gone&&ev.push&&onGround)R.push(row('now','Taxiing to the runway',0,{sub:p.gs>1?'Moving at '+Math.round(p.gs*1.15)+' mph':'Stopped'}));
   else if(!gone&&pushK&&!air&&now-pushK<45*6e4)R.push(row('now','Taxiing to the runway',0,{sub:'Left the gate '+Math.max(1,Math.round((now-pushK)/6e4))+' min ago'}));
   else if(gone&&!ev.push)R.push(row('none','Taxi to the runway',0));
-  const offEst=(pushK||pushEst)+18*6e4;R.push(ev1('Took off from '+l.from,ev.off,gone?0:offEst,gone));
+  const faOff=l.fa&&l.fa.off_e?T(l.fa.off_e):0,offFeed=!gone&&!ev.off&&!air&&pushK&&faOff>pushK+2*6e4&&faOff>now-5*6e4,offEst=offFeed?faOff:(pushK||pushEst)+18*6e4,offIn=offFeed?Math.round((faOff-now)/6e4):0;
+  R.push(ev1('Took off from '+l.from,ev.off,gone?0:offEst,gone,ev.off&&ev.offEst?{est:true}:offFeed?{right:offIn>0?'<span style="font-size:13px;font-weight:700;color:#fbbf24;white-space:nowrap">in '+offIn+' min</span>':'',sub:'Expected takeoff, from the flight feed'}:null));
   const landK=ev.land||T(l.in_a);let landEst=T(l.in_e||l.in_s),lsub='',togo=null,tta=null;
   if(air&&!landK&&APLL[l.to]){togo=miDist(p.lat,p.lon,APLL[l.to][0],APLL[l.to][1]);if(p.gs>120){tta=togo/(p.gs*1.15)*60+6;const pe=now+tta*6e4;if(landEst&&Math.abs(pe-landEst)>=3*6e4)lsub='Was '+atm(new Date(landEst),l.to)+'. Updated from the plane\u2019s position.';landEst=pe}}
   if(air&&!landK&&!ev.div)R.push(row('now','In the air',0,{sub:'Last heard '+(now-p.t<9e4?'under a minute':Math.round((now-p.t)/6e4)+' min')+' ago'}));
