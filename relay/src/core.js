@@ -253,15 +253,30 @@ async function planeNow(reg) {
     const r = await fetch("https://api.adsb.lol/v2/reg/" + encodeURIComponent(reg), { headers: { "User-Agent": "travel-status-relay", Accept: "application/json" } });
     if (!r.ok) return { err: r.status };
     const j = await r.json(), a = (j.ac || [])[0];
-    if (!a || a.lat == null || a.lon == null) return null;
+    if (!a) return null;
+    const cs = String(a.flight || "").trim().toUpperCase();
+    if (a.lat == null || a.lon == null) {
+      // heard, but without a position (common on the ramp): usable only as "on the ground, moving or not"
+      if ((a.seen || 0) > 45 || a.gs == null || a.gs > 60 || (a.alt_baro != null && a.alt_baro !== "ground")) return null;
+      return { g: true, gs: Math.round(a.gs || 0), alt: 0, lat: null, lon: null, vr: 0, cs, noPos: true };
+    }
     if ((a.seen_pos != null ? a.seen_pos : a.seen || 0) > 75) return null;
-    return { g: a.alt_baro === "ground", gs: Math.round(a.gs || 0), alt: a.alt_baro === "ground" ? 0 : Math.round(a.alt_baro || a.alt_geom || 0), lat: a.lat, lon: a.lon, vr: a.baro_rate || a.geom_rate || 0 };
+    return { cs, g: a.alt_baro === "ground", gs: Math.round(a.gs || 0), alt: a.alt_baro === "ground" ? 0 : Math.round(a.alt_baro || a.alt_geom || 0), lat: a.lat, lon: a.lon, vr: a.baro_rate || a.geom_rate || 0 };
   } catch (e) { return { err: 0 }; }
 }
 // one observation -> events. Returns the list of new event names.
 function liveStep(rec, s, now) {
   const ev = rec.ev, q = rec.st, fresh = [];
   const set = (k, v) => { if (!ev[k]) { ev[k] = v; fresh.push(k); } };
+  if (s.noPos) {
+    // no position in the message: a plane on the ground is still at the airport where it was last placed
+    const b = rec.last;
+    if (!b || b.lat == null) return fresh;
+    const at = km(b.lat, b.lon, rec.O.lat, rec.O.lon) < 25 ? rec.O : km(b.lat, b.lon, rec.D.lat, rec.D.lon) < 25 ? rec.D : null;
+    if (!at || (!b.g && now - b.t > 20 * 60000)) return fresh;
+    s = { ...s, lat: at.lat, lon: at.lon };
+  }
+  const csHit = (() => { const m = /^([A-Z]{3})0*(\d{1,4})$/.exec(rec.cs || ""); return !!(m && s.cs && new RegExp("^" + m[1] + "0*" + m[2] + "[A-Z]?$").test(s.cs)); })();
   const dO = km(s.lat, s.lon, rec.O.lat, rec.O.lon), dD = km(s.lat, s.lon, rec.D.lat, rec.D.lon);
   const nearO = dO < 6, nearD = dD < 6, late = now > rec.dep - 60 * 60000;
   if (s.g) {
@@ -288,7 +303,11 @@ function liveStep(rec, s, now) {
     if (q.air === false) {
       if (dO < 15 && late && !ev.off) set("off", now);
       else if (!ev.in_land && !ev.off && dO > 30) set("in_off", now);
-    } else if (q.air === undefined && !ev.off && late && dO < 30 && s.alt < 7000 && s.vr > 300) set("off", now);
+    } else if (!ev.off && late && dO < 30 && s.alt < 7000 && s.vr > 300 && (q.air === undefined || now > rec.dep - 20 * 60000)) set("off", now);
+    else if (!ev.off && csHit && now > rec.dep - 20 * 60000 && dO > 15) {
+      // first heard already on its way, flying under this flight's own callsign: the takeoff was missed, so work it back from the distance
+      set("off", Math.max(rec.dep - 20 * 60000, Math.round(now - (dO / (Math.max(s.gs, 250) * 1.852 * 0.8)) * 3600000 - 60000))); ev.offEst = true;
+    }
     q.air = true; q.still = 0; q.move = 0;
   }
   rec.last = { t: now, g: s.g, gs: s.gs, alt: s.alt, lat: s.lat, lon: s.lon };
@@ -479,7 +498,7 @@ async function faFlight(st, env, now, ident, date, from, prevInb) {
   const f = list.find((f) => on(f) && (!from || (f.origin || {}).code_iata === from)) || list.find(on);
   if (!f) return { v: { ok: true, found: false }, b: a.b };
   const v = { ok: true, found: true, flight: { ident: f.ident_iata || f.ident, status: f.status || "", o: (f.origin || {}).code_iata || "", d: (f.destination || {}).code_iata || "", otz: (f.origin || {}).timezone || "", dtz: (f.destination || {}).timezone || "",
-    out_s: f.scheduled_out || null, out_e: f.estimated_out || null, out_a: f.actual_out || null, in_s: f.scheduled_in || null, in_e: f.estimated_in || null, in_a: f.actual_in || null,
+    out_s: f.scheduled_out || null, out_e: f.estimated_out || null, out_a: f.actual_out || null, off_e: f.estimated_off || null, off_a: f.actual_off || null, in_s: f.scheduled_in || null, in_e: f.estimated_in || null, in_a: f.actual_in || null,
     gate_o: f.gate_origin || "", gate_d: f.gate_destination || "", term_o: f.terminal_origin || "", term_d: f.terminal_destination || "", bag: f.baggage_claim || "", reg: f.registration || "", type: f.aircraft_type || "", cancelled: !!f.cancelled, diverted: !!f.diverted, inbound: null, inbId: f.inbound_fa_flight_id || "" } };
   if (f.inbound_fa_flight_id) {
     if (prevInb && prevInb.id === f.inbound_fa_flight_id && prevInb.ident) v.flight.inbound = prevInb;
@@ -540,7 +559,7 @@ export async function handle(req, env, st) {
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 29, liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faKeySet: !!env.FA_KEY, fa: env.FA_KEY ? faPub((await st.get("fa")) || {}) : null, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 30, live: [...(await st.list({ prefix: "lv:" }))].map(([k, q]) => ({ k: k.slice(3), ev: Object.keys(q.ev || {}), lastAgeS: q.last ? Math.round((now - q.last.t) / 1000) : null, air: q.last ? !q.last.g : null, polledAgeS: q.polled ? Math.round((now - q.polled) / 1000) : null, miss: q.miss || 0, feedErr: q.feedErr == null ? null : q.feedErr, depInMin: Math.round((q.dep - now) / 60000), cs: q.cs || null })), liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faKeySet: !!env.FA_KEY, fa: env.FA_KEY ? faPub((await st.get("fa")) || {}) : null, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
   if (p === "/cron") {
     if (!env.OWNER_CODE || req.headers.get("x-internal") !== env.OWNER_CODE) return J({ error: "notfound" }, 404);
     await faaPull(st, "events");
