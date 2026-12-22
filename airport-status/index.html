@@ -150,7 +150,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v1.11.2 · Dec 22, 2026';
+const VERSION='beta v1.11.3 · Dec 22, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -698,7 +698,8 @@ function liveBlock(x,l,part){const v=LVD[fkey(x)];if(!v||FOL||!liveOn(l))return 
   CUR=l.to;if(ev.div){const dc=nearAp(ev.div.lat,ev.div.lon);R.push(`<div style="display:flex;gap:10px;align-items:flex-start"><div style="flex:0 0 12px;height:12px;border-radius:50%;margin-top:4px;background:#ff6b6b"></div><div style="flex:1"><span style="font-size:14px;font-weight:800;color:#ff6b6b">Landed at ${dc||'another airport'}, not ${l.to} <span style="color:${G}">${fmt(ev.div.t)}</span></span></div></div>`)}
   else{R.push(ev1('Landing at '+l.to,landK,landEst,false,lsub?{sub:lsub}:null));
     if(landK&&!ev.gate&&onGround)R.push(row('now','Taxiing to the gate',0,{sub:p.gs>1?'Moving at '+Math.round(p.gs*1.15)+' mph':'Stopped'}));
-    R.push(ev1('At the gate in '+l.to,ev.gate,(landK||landEst)?(landK||landEst)+8*6e4:0,false))}
+    const gateK=ev.gate||(l.fa&&l.fa.in_a?T(l.fa.in_a):0)||(landK&&l.in_a&&T(l.in_a)>landK+90e3?T(l.in_a):0);   // a gate time from either flight source counts, not only the plane's own signal
+    R.push(ev1('At the gate in '+l.to,gateK,(landK||landEst)?(landK||landEst)+8*6e4:0,false))}
   const cell=(a,b)=>`<div><div style="font-size:11px;color:${MU};text-transform:uppercase">${a}</div><div style="font-size:17px;font-weight:800">${b}</div></div>`;
   const stats=air&&!landK&&!ev.div?`<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px 8px;margin-bottom:12px;padding-bottom:12px;border-bottom:1px solid #26335a;text-align:center">${cell('Altitude',p.alt.toLocaleString()+' ft')}${cell('Speed',Math.round(p.gs*1.15)+' mph')}${cell('To go',togo!=null?Math.round(togo)+' mi':'--')}${cell('Time to arrival',tta!=null?mins(Math.max(1,Math.round(tta)))+' <span style="font-size:11px;font-weight:600;color:#fbbf24">est.</span>':'--')}</div>`:'';
   const quiet=!p&&!Object.keys(ev).length?`<div style="font-size:12px;color:#7f8bb0;margin-top:8px">This aircraft is not reporting its position right now.</div>`:'';
