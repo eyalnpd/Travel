@@ -148,7 +148,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v1.03.0 · Dec 21, 2026';
+const VERSION='beta v1.03.1 · Dec 21, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -502,7 +502,7 @@ async function fetchFlight(x,force,manual){const k=x.c+x.n+'_'+x.date,prev=fdata
     let legs=all.filter(l=>(!x.o||l.from===x.o)&&(!x.d||l.to===x.d));legs.sort((p,q)=>p.out_s<q.out_s?-1:1);
     if(x.o&&x.d){const ex=x.dep?legs.filter(l=>l.out_s===x.dep):[];legs=(ex.length?ex:legs).slice(0,1);if(!legs.length){if(prev&&prev.legs){fdata.flights[k]=Object.assign({},prev,{checked:stamp()});sv('fcache',fdata.flights);return}legs=[]}}
     else{if(!legs.length)legs=all.slice().sort((p,q)=>p.out_s<q.out_s?-1:1);legs=legs.slice(0,3)}
-    legs.forEach(l=>{const o=((prev&&prev.legs)||[]).find(p=>p.from===l.from&&p.to===l.to);if(o){l.chain=o.chain;l.guess=o.guess;l.guessAt=o.guessAt;l.guessReg=o.guessReg;l.inbTried=o.inbTried;l.inbSkip=o.inbSkip;if(!l.reg)l.reg=o.reg;l.gate0=o.gate0||o.gate_o||null}if(!l.gate0&&l.gate_o)l.gate0=l.gate_o});
+    legs.forEach(l=>{const o=((prev&&prev.legs)||[]).find(p=>p.from===l.from&&p.to===l.to);if(o){l.chain=o.chain;l.guess=o.guess;l.guessAt=o.guessAt;l.guessReg=o.guessReg;l.inbTried=o.inbTried;l.inbSkip=o.inbSkip;l.inbPosted=o.inbPosted;if(!l.reg)l.reg=o.reg;l.gate0=o.gate0||o.gate_o||null}if(!l.gate0&&l.gate_o)l.gate0=l.gate_o});
     fdata.flights[k]={legs,checked:stamp()};for(const l of legs){typedOff(l);if(x.inb&&isT(x.c,x.n,x.date)&&!l.reg&&!l.out_a&&!(l.guess&&l.guess.typed)&&l.inbTried!==x.inb){l.inbTried=x.inb;sv('fcache',fdata.flights);await addInbound(k,x.inb);l.inbErr=''}
       else if(!x.inb&&relayOn()&&isT(x.c,x.n,x.date)&&!l.reg&&!l.out_a&&!(l.guess&&l.guess.typed)){try{const j=await rcall('/inb?k='+k);if(j.num&&j.num!==l.inbSkip&&l.inbTried!==j.num){l.inbTried=j.num;await addInbound(k,j.num,j.mine?'':(j.name||'another traveler'));l.inbErr=''}}catch(e){}}await guessInbound(x,l);await refreshInbound(x,l)}}
   catch(e){fdata.flights[k]=prev&&prev.legs?Object.assign({},prev,{warn:emsg(e)}):{error:emsg(e),checked:stamp()}}
@@ -667,12 +667,16 @@ document.addEventListener('click',async e=>{const t=e.target;
 let syncSnap=null,syncT=null;const snap=()=>JSON.stringify([saved.map(x=>[x.c,x.n,x.o,x.d,x.date,x.inb||'']),trip&&[trip.o,trip.d,trip.date,!!trip.auto],watch.map(x=>[x.c,x.n,x.o,x.d,x.date])]);
 window.syncSoon=()=>{if(FOL||!(ocode||uid)||syncSnap===null||snap()===syncSnap)return;clearTimeout(syncT);syncT=setTimeout(()=>syncPush(),1500)};
 async function syncPush(force){if(FOL||!(ocode||uid))return;const s0=snap();if(!force&&s0===syncSnap)return;clearTimeout(syncT);const ts=Date.now();try{await rcall('/trip',{flights:saved,trip,watch,ts});syncSnap=s0;lss('tripts',String(ts))}catch(e){}}
+// a typed inbound flight lives in this device's cache: make sure it is attached to the trip and known to the relay
+async function inbFix(){let ch=false;for(const x of saved){const L=legsOf(x),l=L&&L[0],g=l&&l.guess;if(!g||!g.typed||g.by||!g.ident)continue;const n=String(g.ident).slice(2).replace(/\D/g,'');if(!n)continue;
+    if(x.inb!==n){x.inb=n;ch=true}
+    if(l.inbPosted!==n){try{await rcall('/inb',{k:fkey(x),num:n});l.inbPosted=n;sv('fcache',fdata.flights)}catch(e){}}}
+  if(ch){try{localStorage.setItem('flights',JSON.stringify(saved))}catch(e){}await syncPush(true)}}
 async function syncPull(){if(FOL||!(ocode||uid))return;
-  // a typed inbound flight from an older version lives only in this device's cache: attach it to the trip so it syncs
-  try{let ch=false;saved.forEach(x=>{const L=legsOf(x),g=L&&L[0]&&L[0].guess;if(g&&g.typed&&!x.inb&&g.ident){const n=String(g.ident).slice(2).replace(/\D/g,'');if(n){x.inb=n;ch=true}}});if(ch)try{localStorage.setItem('flights',JSON.stringify(saved))}catch(e){}}catch(e){}
   try{const j=await rcall('/trip'),lt=+lsg('tripts')||0;
     if(j.ts>lt&&((j.flights||[]).length||(j.watch||[]).length||lt)){const fresh=(j.flights||[]).filter(x=>x.date>=ymd(0));lss('tripts',String(j.ts));saved=fresh;trip=fresh.length?j.trip:null;watch=(j.watch||[]).filter(x=>x.date>=ymd(0));syncSnap=snap();sv('flights',saved);sv('trip',trip);sv('watch',watch);fl();showRes();loadFlights(true)}
-    else{if(syncSnap===null)syncSnap='';if(saved.length||watch.length||lt)await syncPush();else syncSnap=snap()}}catch(e){}}
+    else{if(syncSnap===null)syncSnap='';if(saved.length||watch.length||lt)await syncPush();else syncSnap=snap()}}catch(e){}
+  try{await inbFix()}catch(e){}}
 function keyUi(){const gs=$('segset');if(gs){const no=!live()||blocked||(!relayOn()&&keyUi.ok===false);gs.style.color=no?'#ff4d4d':'';gs.setAttribute('aria-label',no?'Settings, live flight data needs attention':'Settings')}
   $('khint').innerHTML=live()?'':'Live data is off. Open Settings \u2699.';userUi();const st=$('kst');if(!st)return;if(keyUi.hold)return;st.style.color=keyUi.ok?'#4ade80':'';st.textContent=pkey()?((keyUi.ok?'Key works \u2713 \u00b7 ':'')+'Key saved \u2713 (ends in \u2026'+pkey().slice(-4)+', '+pkey().length+' characters) \u00b7 '+units()+' of '+CAP+' lookup units used this month. Paste a new key above to replace it.'):'No key saved yet.'}
 let meAl=null,nmsg='';
