@@ -316,7 +316,7 @@ function liveStep(rec, s, now) {
 async function livePoll(st, rec, now) {
   const s = await planeNow(rec.reg);
   rec.polled = now;
-  if (!s || s.err !== undefined) { rec.miss = (rec.miss || 0) + 1; if (s && s.err !== undefined) rec.feedErr = s.err; return []; }
+  if (!s || s.err !== undefined) { rec.miss = (rec.miss || 0) + 1; if (s && s.err !== undefined) { rec.feedErr = s.err; if (s.err === 429) await st.put("feedpause", now + 10 * 60000); } return []; }
   rec.miss = 0; delete rec.feedErr;
   return liveStep(rec, s, now);
 }
@@ -424,16 +424,23 @@ async function runWatch(st, now) {
   }
 }
 async function runLive(st, now) {
+  // the free feed allows a fixed number of lookups a day: when it says "too many", stop asking for ten minutes
+  if (((await st.get("feedpause")) || 0) > now) return;
   try { await runWatch(st, now); } catch (e) {}
   try { await runTails(st, now); } catch (e) {}
   const all = await st.list({ prefix: "lv:" });
+  // one record per flight: an older tail number for the same flight is dropped once a newer one is registered
+  const best = {};
+  for (const [, r] of all) { const g = r.nm + ":" + r.O.c + r.D.c + ":" + Math.round(r.dep / 21600000); if (!best[g] || (r.regAt || 0) > (best[g].regAt || 0)) best[g] = r; }
   let n = 0;
   for (const [k, rec] of all) {
     if (now > rec.exp) { await st.delete(k); continue; }
+    { const b = best[rec.nm + ":" + rec.O.c + rec.D.c + ":" + Math.round(rec.dep / 21600000)]; if (b && b !== rec && (b.regAt || 0) - (rec.regAt || 0) > 15 * 60000) { await st.delete(k); continue; } }
     if (!liveDue(rec, now)) continue;
     {
-      const L = rec.last, fast = (now > rec.dep - 45 * 60000 && !rec.ev.off) || (rec.ev.off && !rec.ev.land && !rec.ev.div && L && !L.g && km(L.lat, L.lon, rec.D.lat, rec.D.lon) < 250) || (rec.ev.land && !rec.ev.gate) || (rec.ev.in_land && !rec.ev.in_park) || (!rec.ev.off && L && !L.g);
-      if (!fast && rec.polled && now - rec.polled < 170000) continue;
+      const L = rec.last, fast = (now > rec.dep - 10 * 60000 && now < rec.dep + 45 * 60000 && !rec.ev.off) || (rec.ev.off && !rec.ev.land && !rec.ev.div && L && !L.g && km(L.lat, L.lon, rec.D.lat, rec.D.lon) < 250) || (rec.ev.land && !rec.ev.gate) || (rec.ev.in_land && !rec.ev.in_park) || (!rec.ev.off && L && !L.g && km(L.lat, L.lon, rec.O.lat, rec.O.lon) < 80);
+      const slow = rec.ev.off && !rec.ev.land && !rec.ev.div ? 300000 : 170000;
+      if (!fast && rec.polled && now - rec.polled < slow) continue;
     }
     if (n++ >= 15) break;
     try { if (await liveSwap(st, k, rec, now)) continue; } catch (e) {}
@@ -559,7 +566,7 @@ export async function handle(req, env, st) {
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 30, live: [...(await st.list({ prefix: "lv:" }))].map(([k, q]) => ({ k: k.slice(3), ev: Object.keys(q.ev || {}), lastAgeS: q.last ? Math.round((now - q.last.t) / 1000) : null, air: q.last ? !q.last.g : null, polledAgeS: q.polled ? Math.round((now - q.polled) / 1000) : null, miss: q.miss || 0, feedErr: q.feedErr == null ? null : q.feedErr, depInMin: Math.round((q.dep - now) / 60000), cs: q.cs || null })), liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faKeySet: !!env.FA_KEY, fa: env.FA_KEY ? faPub((await st.get("fa")) || {}) : null, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 31, feedPausedMin: Math.max(0, Math.round((((await st.get("feedpause")) || 0) - now) / 60000)), live: [...(await st.list({ prefix: "lv:" }))].map(([k, q]) => ({ k: k.slice(3), ev: Object.keys(q.ev || {}), lastAgeS: q.last ? Math.round((now - q.last.t) / 1000) : null, air: q.last ? !q.last.g : null, polledAgeS: q.polled ? Math.round((now - q.polled) / 1000) : null, miss: q.miss || 0, feedErr: q.feedErr == null ? null : q.feedErr, depInMin: Math.round((q.dep - now) / 60000), cs: q.cs || null })), liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faKeySet: !!env.FA_KEY, fa: env.FA_KEY ? faPub((await st.get("fa")) || {}) : null, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
   if (p === "/cron") {
     if (!env.OWNER_CODE || req.headers.get("x-internal") !== env.OWNER_CODE) return J({ error: "notfound" }, 404);
     await faaPull(st, "events");
@@ -767,10 +774,10 @@ export async function handle(req, env, st) {
     if (!rec || Math.abs(rec.dep - dep) > 6 * 3600000) rec = { reg, O, D, dep, arr: arr || dep + 3 * 3600000, nm: String(body.nm || "").slice(0, 10), subs: {}, ev: {}, st: {}, last: null };
     if (swap) rec.reg = swap.reg;
     { const cs = String(body.cs || "").toUpperCase(); if (/^[A-Z]{3}\d{1,4}$/.test(cs)) rec.cs = cs; }
-    rec.dep = dep; if (arr) rec.arr = arr; rec.fromH = body.from === 2 ? 2 : 5;
+    rec.regAt = now; rec.dep = dep; if (arr) rec.arr = arr; rec.fromH = body.from === 2 ? 2 : 5;
     rec.exp = Math.max(rec.arr, now) + 4 * 3600000;
     if (!rec.subs[id]) { if (Object.keys(rec.subs).length < 20) rec.subs[id] = 1; }
-    if (liveDue(rec, now) && !(rec.polled && now - rec.polled < 45000)) await livePoll(st, rec, now);
+    if (liveDue(rec, now) && !(rec.polled && now - rec.polled < 60000) && !(((await st.get("feedpause")) || 0) > now)) await livePoll(st, rec, now);
     await st.put(k, rec);
     return J({ ok: true, reg: rec.reg, swap, tail, ev: rec.ev, last: rec.last, miss: rec.miss || 0, feedErr: rec.feedErr === undefined ? null : rec.feedErr, now });
   }
