@@ -148,7 +148,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v1.01.2 · Dec 21, 2026';
+const VERSION='beta v1.01.3 · Dec 21, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -348,7 +348,7 @@ function fl(){
     const w=n.r?'r':n.o?'o':n.y?'y':'g';if(!OR.some(q=>q.L))return '';
     if(w==='g')return `<div style="background:rgba(74,222,128,.10);border-radius:10px;padding:8px 10px;font-size:13px;color:#dfe7ff;margin-bottom:10px"><b style="color:#4ade80">Trip on track</b></div>`;
     return `<div style="border-left:3px solid ${SC[w]};background:rgba(255,255,255,.06);border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.45;color:#dfe7ff;margin-bottom:10px"><b style="color:${SC[w]}">${w==='y'?'Keep an eye.':'Trip at risk.'}</b> ${[...new Set(why)].slice(0,3).join('; ')}.</div>`};
-  const st=stopsOf();$('trh').textContent=st.length?(st[0].code+' to '+((trip&&trip.d)||st[st.length-1].code)):'Your trip';
+  const st=stopsOf();$('trh').textContent='Your trip';$('trh').hidden=!!st.length;
   $('tpath').innerHTML=tripPath()+tsum();shareUi();try{liveBanner()}catch(e){}const ts0=$('tsofar');if(ts0)ts0.innerHTML=tripSoFar();
   const FCOL=['#60a5fa','#c4b5fd','#5eead4','#f9a8d4','#fcd34d'];
   const fst=q=>{const L=q.L;if(!L)return ['','#a6b3d6',false];const done=L.every(l=>l.in_a),l=L.find(l=>!l.in_a)||L[L.length-1];if(L.some(l=>l.cancelled))return ['Cancelled','#ff6b6b',false];if(done)return ['Landed','#4ade80',true];if(l.out_a)return ['In the air','#60a5fa',false];const dl=l.out_e&&l.out_s?Math.round((Date.parse(l.out_e)-Date.parse(l.out_s))/6e4):0;return dl>=15?['+'+dl+' min','#fbbf24',false]:['On time','#4ade80',false]};
