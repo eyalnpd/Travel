@@ -248,11 +248,36 @@ async function runAlerts(env, st, now) {
 // ---- live events from the aircraft's own signal (free community feed, no units)
 const km = (a, b, c, d) => { const R = 6371, x = ((d - b) * Math.PI) / 180 * Math.cos((((a + c) / 2) * Math.PI) / 180), y = ((c - a) * Math.PI) / 180; return Math.sqrt(x * x + y * y) * R; };
 const hhmm = (t, off) => { const d = new Date(t + (off || 0) * 60000), h = d.getUTCHours(), m = d.getUTCMinutes(); return ((h + 11) % 12) + 1 + ":" + String(m).padStart(2, "0") + (h < 12 ? " AM" : " PM"); };
+// ---- free plane-signal feeds. One main feed and two backups, all free and keyless.
+// Each has its own allowance, so: count every lookup, stop using a feed for a while when it says "too many",
+// and keep the main feed under a self-imposed daily budget so it can never run dry again.
+const FEEDS = [
+  { id: "lol", budget: 420, url: (q) => "https://api.adsb.lol/v2/" + q },
+  { id: "live", budget: 2000, url: (q) => "https://api.airplanes.live/v2/" + q },
+  { id: "fi", budget: 2000, url: (q) => { const p = q.split("/"); return "https://opendata.adsb.fi/api/" + (p[0] === "reg" ? "v2/registration/" + p[1] : p[0] === "callsign" ? "v2/callsign/" + p[1] : "v3/lat/" + p[1] + "/lon/" + p[2] + "/dist/" + p[3]); } },
+];
+const FEEDN = { day: "", n: {}, cool: {}, err: {}, loaded: false };
+async function sigFetch(q) {
+  const now = Date.now(), day = new Date(now).toISOString().slice(0, 10);
+  if (FEEDN.day !== day) { FEEDN.day = day; FEEDN.n = {}; FEEDN.cool = {}; FEEDN.err = {}; }
+  let last = 0;
+  for (const f of FEEDS) {
+    if ((FEEDN.cool[f.id] || 0) > now || (FEEDN.n[f.id] || 0) >= f.budget) continue;
+    FEEDN.n[f.id] = (FEEDN.n[f.id] || 0) + 1;
+    try {
+      const r = await fetch(f.url(q), { headers: { "User-Agent": "travel-status-relay", Accept: "application/json" } });
+      if (!r.ok) { last = r.status; FEEDN.err[f.id] = { s: r.status, at: now }; FEEDN.cool[f.id] = now + (r.status === 429 ? 30 : 10) * 60000; continue; }
+      const j = await r.json();
+      return { ok: true, feed: f.id, j: { ac: j.ac || j.aircraft || [] } };
+    } catch (e) { last = last || 0; FEEDN.err[f.id] = { s: 0, at: now }; FEEDN.cool[f.id] = now + 5 * 60000; }
+  }
+  return { ok: false, status: last || 429 };
+}
 async function planeNow(reg) {
   try {
-    const r = await fetch("https://api.adsb.lol/v2/reg/" + encodeURIComponent(reg), { headers: { "User-Agent": "travel-status-relay", Accept: "application/json" } });
+    const r = await sigFetch("reg/" + encodeURIComponent(reg));
     if (!r.ok) return { err: r.status };
-    const j = await r.json(), a = (j.ac || [])[0];
+    const j = r.j, a = (j.ac || [])[0];
     if (!a) return null;
     const cs = String(a.flight || "").trim().toUpperCase();
     if (a.lat == null || a.lon == null) {
@@ -338,9 +363,9 @@ async function findCs(cs, pts) {
   if (!m) return [];
   const re = new RegExp("^" + m[1] + "0*" + m[2] + "[A-Z]?$"), H = { headers: { "User-Agent": "travel-status-relay", Accept: "application/json" } };
   const pick = (j) => (j.ac || []).filter((a) => a && a.r && a.lat != null && a.lon != null && re.test(String(a.flight || "").trim()));
-  const urls = ["https://api.adsb.lol/v2/callsign/" + cs].concat((pts || []).filter((q) => q && q[0] != null && q[1] != null).map((q) => "https://api.adsb.lol/v2/point/" + q[0] + "/" + q[1] + "/" + q[2]));
+  const urls = ["callsign/" + cs].concat((pts || []).filter((q) => q && q[0] != null && q[1] != null).map((q) => "point/" + q[0] + "/" + q[1] + "/" + q[2]));
   for (const u of urls) {
-    try { const r = await fetch(u, H); if (!r.ok) continue; const got = pick(await r.json()); if (got.length) return got; } catch (e) {}
+    try { const r = await sigFetch(u); if (!r.ok) continue; const got = pick(r.j); if (got.length) return got; } catch (e) {}
   }
   return [];
 }
@@ -440,7 +465,7 @@ async function runLive(st, now) {
     if (!liveDue(rec, now)) continue;
     {
       const L = rec.last, fast = (now > rec.dep - 10 * 60000 && now < rec.dep + 45 * 60000 && !rec.ev.off) || (rec.ev.off && !rec.ev.land && !rec.ev.div && L && !L.g && km(L.lat, L.lon, rec.D.lat, rec.D.lon) < 250) || (rec.ev.land && !rec.ev.gate) || (rec.ev.in_land && !rec.ev.in_park) || (!rec.ev.off && L && !L.g && km(L.lat, L.lon, rec.O.lat, rec.O.lon) < 80);
-      const slow = rec.ev.off && !rec.ev.land && !rec.ev.div ? 300000 : 170000;
+      const slow = rec.ev.off && !rec.ev.land && !rec.ev.div ? 600000 : 170000;
       if (!fast && rec.polled && now - rec.polled < slow) continue;
     }
     if (n++ >= 15) break;
@@ -597,10 +622,11 @@ export async function handle(req, env, st) {
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 39, cron: await (async () => { const k = await st.get("cronmark"); return k ? { ageS: Math.round((now - k.at) / 1000), steps: k.steps } : null; })(), faErr: (await st.get("faerr")) || null, fac: [...(await st.list({ prefix: "fac:" }))].map(([k, r]) => ({ k: k.slice(4), nm: r.nm, dep: r.dep, cp: Object.keys(r.cp || {}), push: r.push || null, fb: r.fb || null, last: r.last || null, has: !!(r.v && r.v.flight), out: !!(r.v && r.v.flight && r.v.flight.out_a), off: !!(r.v && r.v.flight && r.v.flight.off_a) })), feedPausedMin: Math.max(0, Math.round((((await st.get("feedpause")) || 0) - now) / 60000)), live: [...(await st.list({ prefix: "lv:" }))].map(([k, q]) => ({ k: k.slice(3), ev: Object.keys(q.ev || {}), lastAgeS: q.last ? Math.round((now - q.last.t) / 1000) : null, air: q.last ? !q.last.g : null, polledAgeS: q.polled ? Math.round((now - q.polled) / 1000) : null, nm: q.nm, dep: q.dep, regAt: q.regAt || 0, miss: q.miss || 0, feedErr: q.feedErr == null ? null : q.feedErr, depInMin: Math.round((q.dep - now) / 60000), cs: q.cs || null })), liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faKeySet: !!env.FA_KEY, fa: env.FA_KEY ? faPub((await st.get("fa")) || {}) : null, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 40, feeds: { day: FEEDN.day, used: FEEDN.n, budget: Object.fromEntries(FEEDS.map((f) => [f.id, f.budget])), restingMin: Object.fromEntries(Object.entries(FEEDN.cool).map(([k, v]) => [k, Math.max(0, Math.round((v - now) / 60000))])), lastErr: FEEDN.err }, cron: await (async () => { const k = await st.get("cronmark"); return k ? { ageS: Math.round((now - k.at) / 1000), steps: k.steps } : null; })(), faErr: (await st.get("faerr")) || null, fac: [...(await st.list({ prefix: "fac:" }))].map(([k, r]) => ({ k: k.slice(4), nm: r.nm, dep: r.dep, cp: Object.keys(r.cp || {}), push: r.push || null, fb: r.fb || null, last: r.last || null, has: !!(r.v && r.v.flight), out: !!(r.v && r.v.flight && r.v.flight.out_a), off: !!(r.v && r.v.flight && r.v.flight.off_a) })), feedPausedMin: Math.max(0, Math.round((((await st.get("feedpause")) || 0) - now) / 60000)), live: [...(await st.list({ prefix: "lv:" }))].map(([k, q]) => ({ k: k.slice(3), ev: Object.keys(q.ev || {}), lastAgeS: q.last ? Math.round((now - q.last.t) / 1000) : null, air: q.last ? !q.last.g : null, polledAgeS: q.polled ? Math.round((now - q.polled) / 1000) : null, nm: q.nm, dep: q.dep, regAt: q.regAt || 0, miss: q.miss || 0, feedErr: q.feedErr == null ? null : q.feedErr, depInMin: Math.round((q.dep - now) / 60000), cs: q.cs || null })), liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faKeySet: !!env.FA_KEY, fa: env.FA_KEY ? faPub((await st.get("fa")) || {}) : null, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
   if (p === "/cron") {
     if (!env.OWNER_CODE || req.headers.get("x-internal") !== env.OWNER_CODE) return J({ error: "notfound" }, 404);
     const mark = { at: now, steps: [] };
+    if (!FEEDN.loaded) { const s0 = await st.get("feedn"); if (s0 && s0.day === new Date(now).toISOString().slice(0, 10) && !FEEDN.day) { FEEDN.day = s0.day; FEEDN.n = s0.n || {}; } FEEDN.loaded = true; }
     try { await faaPull(st, "events"); mark.steps.push("faa"); } catch (e) { mark.steps.push("faa!" + String(e).slice(0, 80)); }
     try { const o = MEM.get("faa:ops"); if (!o || now - o.at > 600000) await faaPull(st, "ops"); mark.steps.push("ops"); } catch (e) { mark.steps.push("ops!" + String(e).slice(0, 80)); }
     await st.put("cronmark", mark);
@@ -608,6 +634,7 @@ export async function handle(req, env, st) {
     try { await runLive(st, now); } catch (e) { await st.put("liveerr", { at: now, err: String(e).slice(0, 200) }); }
     try { await runAlerts(env, st, now); } catch (e) { await st.put("alerterr", { at: now, err: String(e).slice(0, 200) }); }
     mark.steps.push("done " + (Date.now() - now) + "ms"); await st.put("cronmark", mark);
+    await st.put("feedn", { day: FEEDN.day, n: FEEDN.n });
     return J({ ok: true });
   }
   if (p === "/faa/events" || p === "/faa/ops") {
@@ -746,9 +773,9 @@ export async function handle(req, env, st) {
     if (hit && now - hit.at < 45000) return J(hit.v);
     let v = { ac: [] };
     try {
-      const r = await fetch("https://api.adsb.lol/v2/" + q, { headers: { "User-Agent": "travel-status-relay", Accept: "application/json" } });
+      const r = await sigFetch(q);
       if (!r.ok) return J({ error: "feed", message: "Feed " + r.status }, 502);
-      const j = await r.json();
+      const j = r.j;
       v = { ac: (j.ac || []).slice(0, 400).map((a) => ({ r: a.r, flight: a.flight, lat: a.lat, lon: a.lon, alt_baro: a.alt_baro, gs: a.gs, t: a.t, seen_pos: a.seen_pos })) };
     } catch (e) { return J({ error: "feed", message: "Feed unreachable" }, 502); }
     if (SIG.size > 200) SIG.clear();
