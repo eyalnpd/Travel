@@ -148,7 +148,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v1.04.1 · Dec 21, 2026';
+const VERSION='beta v1.04.2 · Dec 21, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -199,7 +199,7 @@ function parseEv(arr){
   arr.forEach(a=>{const code=a.airportId;if(!code)return;
     ['groundStop','groundDelay','arrivalDelay','departureDelay','airportClosure','deicing'].forEach(k=>{const o=a[k];if(!o)return;mx(o);
       if(k==='groundStop')out.push({code,kind:'stop',d:J(rs(o),(o.endTime||o.expTime)&&'until '+(tf(o.endTime||o.expTime,code)||(o.endTime||o.expTime)))});
-      else if(k==='groundDelay')out.push({code,kind:'gdp',d:J(rs(o),(o.averageDelay||o.avg)&&'avg '+(o.averageDelay||o.avg)+(/^\d+$/.test(''+(o.averageDelay||o.avg))?' min':''))});
+      else if(k==='groundDelay'){const av=Math.round(+(o.avgDelay||o.averageDelay||o.avg)||0);out.push({code,kind:'gdp',d:J(rs(o),av?'avg '+mins(av):'')})}
       else if(k==='arrivalDelay'||k==='departureDelay'){const ad=o.arrivalDeparture||{};
         out.push({code,kind:'delay',d:J((ad.type||(k==='arrivalDelay'?'Arrival':'Departure'))+(o.averageDelay?' +'+o.averageDelay+' min':''),rs(o),o.updateTime&&'updated '+tf(o.updateTime,code))})}
       else if(k==='airportClosure'){if(NONCOM.test(JSON.stringify(o)))return;out.push({code,kind:'closure',d:rs(o)})}
