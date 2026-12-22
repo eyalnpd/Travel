@@ -150,7 +150,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v1.11.6 · Dec 22, 2026';
+const VERSION='beta v1.11.7 · Dec 22, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -204,7 +204,7 @@ function parseEv(arr){
       else if(k==='groundDelay'){const av=Math.round(+(o.avgDelay||o.averageDelay||o.avg)||0);const mxd=Math.round(+o.maxDelay||0),en=o.endTime&&tf(o.endTime,code);out.push({code,kind:'gdp',d:J(rs(o),av?'avg '+mins(av):'',mxd?'max '+mins(mxd):'',en?'until '+en:'')})}
       else if(k==='arrivalDelay'||k==='departureDelay'){const ad=o.arrivalDeparture||{};
         out.push({code,kind:'delay',d:J((ad.type||(k==='arrivalDelay'?'Arrival':'Departure'))+(o.averageDelay?' +'+o.averageDelay+' min':''),rs(o),o.updateTime&&'updated '+tf(o.updateTime,code))})}
-      else if(k==='airportClosure'){if(NONCOM.test(JSON.stringify(o)))return;out.push({code,kind:'closure',d:rs(o)})}
+      else if(k==='airportClosure'){if(NONCOM.test(JSON.stringify(o)))return;if(!dlyNow(o))return;out.push({code,kind:'closure',d:rs(o)})}
       else out.push({code,kind:'deice',d:'Started '+(tf(o.eventTime,code)||'')})});
   });
   return {out,asOf:latest?tf(latest):''};
@@ -265,6 +265,8 @@ const outFor=c=>outlook.filter(o=>o.codes.includes(c)).map(o=>{const past=outPas
 function outlookRows(){if(!outlook.length)return '';const mineC=tripAp().map(a=>a.code);const LK={probable:'#fb923c',likely:'#fb923c',expected:'#fb923c',possible:'#fbbf24'};
   const rows=outlook.slice().sort((a,b)=>(mineC.some(c=>b.codes.includes(c))?1:0)-(mineC.some(c=>a.codes.includes(c))?1:0)).slice(0,10);
   return '<div class="lbl">FAA outlook (later today)</div>'+rows.map(o=>{const m=mineC.some(c=>o.codes.includes(c));return `<div class="row" style="display:flex;align-items:center;gap:12px;padding:10px 14px"><b style="font-size:17px;min-width:44px;color:${m?'#fbbf24':'#eef2ff'}">${o.codes.join(' ')}</b><div style="flex:1;font-size:13px;line-height:1.35"><div style="color:#dfe7ff">${esc(o.what)}</div><div style="color:#93a0c4">${esc(whenAt(o,o.codes[0]))}</div></div>${o.lik?`<span style="font-size:12px;font-weight:700;color:${LK[o.lik]||'#a6b3d6'}">${o.lik.charAt(0).toUpperCase()+o.lik.slice(1)}</span>`:''}</div>`}).join('')}
+// a closure that only applies at set hours every day ("DLY 0700-1415", a night curfew) counts only while inside those hours
+function dlyNow(o){const m=/\bDLY\s*(\d{4})-(\d{4})\b/.exec((o.text||'')+' '+(o.simpleText||''));if(!m)return true;const d=new Date(),n=d.getUTCHours()*100+d.getUTCMinutes(),a=+m[1],b=+m[2];return a<=b?(n>=a&&n<b):(n>=a||n<b)}
 function segTitle(){
   let lv=1,line='';
   const codes=tripAp().map(a=>a.code);marks.forEach(c=>{if(!codes.includes(c))codes.push(c)});
@@ -273,7 +275,7 @@ function segTitle(){
     const parts=codes.slice(0,4).map(c=>{const w=apLv(c),l=w?LV[w.kind]:1;if(l>lv)lv=l;return `<span style="color:${LC[l]}">${c}${w?(tl(w)?' '+tl(w):' !'):' \u2713'}</span>`});
     codes.slice(4).forEach(c=>{const w=apLv(c);if(w&&LV[w.kind]>lv)lv=LV[w.kind]});
     line=parts.join('<span style="color:#4a5a85"> \u203a </span>')+(codes.length>4?' +'+(codes.length-4):'')}
-  else{let n=0;items.forEach(i=>{if(LV[i.kind]>1){n++;lv=2}});line=n?n+' with delays':'all normal'}
+  else{const aps=new Set();items.forEach(i=>{if(hidden.includes(i.code))return;if(LV[i.kind]>1||i.kind==='deice'){aps.add(i.code);lv=2}});const n=aps.size;line=n?n+' with delays':'all normal'}   // de-icing counts: it usually means delays
   $('segt').innerHTML='FAA<br><span style="font-size:11px;font-weight:600;color:'+LC[lv]+'">'+line+'</span>';$('segair').style.color=LC[lv];$('segdot').style.background=LC[lv]}
 function tripAp(){
   const o={},order=[];const add=(c,r,f)=>{c=(c||'').toUpperCase();if(!c)return;if(!o[c]){o[c]={code:c,roles:[],fl:[]};order.push(c)}if(!o[c].roles.includes(r))o[c].roles.push(r);if(!o[c].fl.includes(f))o[c].fl.push(f)};
