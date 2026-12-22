@@ -306,7 +306,7 @@ export async function handle(req, env, st) {
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 14, liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 15, liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
   if (p === "/cron") {
     if (!env.OWNER_CODE || req.headers.get("x-internal") !== env.OWNER_CODE) return J({ error: "notfound" }, 404);
     await faaPull(st, "events");
@@ -442,7 +442,7 @@ export async function handle(req, env, st) {
   if (p === "/trip") {
     if (req.method === "GET") return J({ ok: true, watch: [], ...((await st.get("t:" + id)) || { flights: [], trip: null, ts: 0 }) });
     const fl = Array.isArray(body.flights) ? body.flights.slice(0, 8) : [];
-    const clean = fl.map((f) => ({ c: String(f.c || "").slice(0, 3), n: String(f.n || "").slice(0, 4), o: String(f.o || "").slice(0, 3), d: String(f.d || "").slice(0, 3), date: String(f.date || "").slice(0, 10), dep: String(f.dep || "").slice(0, 30), arr: String(f.arr || "").slice(0, 30) }));
+    const clean = fl.map((f) => ({ c: String(f.c || "").slice(0, 3), n: String(f.n || "").slice(0, 4), o: String(f.o || "").slice(0, 3), d: String(f.d || "").slice(0, 3), date: String(f.date || "").slice(0, 10), dep: String(f.dep || "").slice(0, 30), arr: String(f.arr || "").slice(0, 30), ...(/^\d{1,4}$/.test(String(f.inb || "")) ? { inb: String(f.inb) } : {}) }));
     const t = body.trip && typeof body.trip === "object" ? { o: String(body.trip.o || "").slice(0, 3), d: String(body.trip.d || "").slice(0, 3), date: String(body.trip.date || "").slice(0, 10), auto: !!body.trip.auto } : null;
     const cl = (f) => ({ c: String(f.c || "").slice(0, 3), n: String(f.n || "").slice(0, 4), o: String(f.o || "").slice(0, 3), d: String(f.d || "").slice(0, 3), date: String(f.date || "").slice(0, 10), dep: String(f.dep || "").slice(0, 30), arr: String(f.arr || "").slice(0, 30) });
     const rec = { flights: clean, trip: clean.length ? t : null, watch: (Array.isArray(body.watch) ? body.watch.slice(0, 8) : []).map(cl), ts: Number(body.ts) || now };

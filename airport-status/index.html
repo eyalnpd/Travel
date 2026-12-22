@@ -148,7 +148,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v1.02.2 · Dec 21, 2026';
+const VERSION='beta v1.02.3 · Dec 21, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -379,7 +379,7 @@ document.addEventListener('click',e=>{
   if(e.target.closest('[data-rt]')&&rsel){const r=rsel;e.target.closest('[data-rt]').textContent='Searching\u2026';fetchRoute(r.o,r.d,r.date).then(()=>{showRes();keyUi()});return}
   const bkb=e.target.closest('[data-bk]');if(bkb){e.preventDefault();const id=bkb.dataset.bk,[k,i]=id.split('|');bkOpen[id]=!bkOpen[id];const x=saved.find(q=>fkey(q)===k);if(bkOpen[id]&&x)loadBackup(x,+i);else fl();return}
   const iab=e.target.closest('[data-inbadd]');if(iab){const k=iab.dataset.inbadd,f=document.querySelector('input[data-inb="'+k+'"]'),v=f?f.value.replace(/\D/g,''):'';if(!v)return;iab.textContent='Checking\u2026';if(f)f.blur();addInbound(k,v).then(()=>{fl();keyUi();liveLoad()});return}
-  const icb=e.target.closest('[data-inbchg]');if(icb){e.preventDefault();const en=fdata.flights[icb.dataset.inbchg],l0=en&&en.legs&&en.legs[0];if(l0){l0.guess=null;l0.guessAt=null;sv('fcache',fdata.flights)}fl();return}
+  const icb=e.target.closest('[data-inbchg]');if(icb){e.preventDefault();const en=fdata.flights[icb.dataset.inbchg],l0=en&&en.legs&&en.legs[0];if(l0){l0.guess=null;l0.guessAt=null;sv('fcache',fdata.flights)}{const xs=saved.find(q=>fkey(q)===icb.dataset.inbchg);if(xs&&xs.inb){delete xs.inb;sv('flights',saved)}}fl();return}
   const chb=e.target.closest('[data-ch]');if(chb){const [k,i]=chb.dataset.ch.split('|');chb.textContent='Checking\u2026';fetchChain(k,+i).then(()=>{fl();showRes();keyUi()});return}
   const c=e.target.closest('[data-c]');
   if(e.target.dataset.r){chips=chips.filter(x=>x!==e.target.dataset.r);if(sel===e.target.dataset.r)sel='UA';sv('chips',chips);sv('sel',sel);fl();return}
@@ -502,8 +502,8 @@ async function fetchFlight(x,force,manual){const k=x.c+x.n+'_'+x.date,prev=fdata
     let legs=all.filter(l=>(!x.o||l.from===x.o)&&(!x.d||l.to===x.d));legs.sort((p,q)=>p.out_s<q.out_s?-1:1);
     if(x.o&&x.d){const ex=x.dep?legs.filter(l=>l.out_s===x.dep):[];legs=(ex.length?ex:legs).slice(0,1);if(!legs.length){if(prev&&prev.legs){fdata.flights[k]=Object.assign({},prev,{checked:stamp()});sv('fcache',fdata.flights);return}legs=[]}}
     else{if(!legs.length)legs=all.slice().sort((p,q)=>p.out_s<q.out_s?-1:1);legs=legs.slice(0,3)}
-    legs.forEach(l=>{const o=((prev&&prev.legs)||[]).find(p=>p.from===l.from&&p.to===l.to);if(o){l.chain=o.chain;l.guess=o.guess;l.guessAt=o.guessAt;l.guessReg=o.guessReg;if(!l.reg)l.reg=o.reg;l.gate0=o.gate0||o.gate_o||null}if(!l.gate0&&l.gate_o)l.gate0=l.gate_o});
-    fdata.flights[k]={legs,checked:stamp()};for(const l of legs){typedOff(l);await guessInbound(x,l);await refreshInbound(x,l)}}
+    legs.forEach(l=>{const o=((prev&&prev.legs)||[]).find(p=>p.from===l.from&&p.to===l.to);if(o){l.chain=o.chain;l.guess=o.guess;l.guessAt=o.guessAt;l.guessReg=o.guessReg;l.inbTried=o.inbTried;if(!l.reg)l.reg=o.reg;l.gate0=o.gate0||o.gate_o||null}if(!l.gate0&&l.gate_o)l.gate0=l.gate_o});
+    fdata.flights[k]={legs,checked:stamp()};for(const l of legs){typedOff(l);if(x.inb&&isT(x.c,x.n,x.date)&&!l.reg&&!l.out_a&&!(l.guess&&l.guess.typed)&&l.inbTried!==x.inb){l.inbTried=x.inb;sv('fcache',fdata.flights);await addInbound(k,x.inb);l.inbErr=''}await guessInbound(x,l);await refreshInbound(x,l)}}
   catch(e){fdata.flights[k]=prev&&prev.legs?Object.assign({},prev,{warn:emsg(e)}):{error:emsg(e),checked:stamp()}}
   sv('fcache',fdata.flights);if(offDirty){offDirty=false;sv('apoff',OFF)}}
 // ---- likely inbound plane (estimate) from the arrivals board at the origin
@@ -528,7 +528,7 @@ async function addInbound(k,num){const e=fdata.flights[k],l=e&&e.legs&&e.legs[0]
   const early=new Date(Date.parse(l.out_s)+(OFF[l.from]||0)*6e4).getUTCHours()<11,dates=early?[prev,x.date]:[x.date,prev];l.inbErr='';
   try{for(const d of dates){const data=await adb(`/flights/number/${id}/${d}`,{dateLocalRole:'Both'});
       const c=(Array.isArray(data)?data:[]).filter(f=>!f.isCargo).map(slimA).filter(y=>y.to===l.from&&(y.in_s||y.in_e)).map(y=>({y,t:Date.parse(y.in_a||y.in_e||y.in_s)})).filter(o=>o.t&&o.t<dep&&dep-o.t<20*36e5).sort((p,q)=>q.t-p.t);
-      if(c.length){l.guess=Object.assign({n:1,sure:true,typed:true,qdate:d,liveAt:stamp()},c[0].y);l.guessAt=stamp();break}}
+      if(c.length){l.guess=Object.assign({n:1,sure:true,typed:true,qdate:d,liveAt:stamp()},c[0].y);l.guessAt=stamp();if(x.inb!==num){x.inb=num;sv('flights',saved)}break}}
     if(!(l.guess&&l.guess.typed))l.inbErr='No '+id.slice(0,2)+' '+num+' flight into '+l.from+' found before this departure.'}catch(er){l.inbErr=emsg(er)}
   sv('fcache',fdata.flights)}
 // once the inbound flight is known, follow that flight by its number so its status stays current
