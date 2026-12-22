@@ -66,6 +66,7 @@ body{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh;paddi
 details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-style:none}details.ml summary::-webkit-details-marker{display:none}
 #v-fl .note{margin-top:8px!important;padding-top:0!important}
 #tip{position:fixed;z-index:50;max-width:340px;background:#1b2747;border:1px solid #34467a;border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.45;color:#eef2ff;box-shadow:0 8px 24px rgba(0,0,0,.5);pointer-events:none}#tip b{display:inline-block;min-width:38px}#tip .r{color:#a6b3d6}
+.fr{border:1.5px solid #fff;border-radius:16px;padding:12px;margin-top:22px}.fr>.lbl:first-child{margin-top:0!important}.fr[hidden]{display:none!important}
 </style>
 </head>
 <body>
@@ -90,7 +91,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="foot" id="foot">Commercial airports only · FAA data, refreshes every 60 s</div>
 <div class="foot" style="margin-top:6px!important;padding-top:0!important"><a href="https://nasstatus.faa.gov/list" target="_blank" rel="noopener" style="color:#9db4ff">Open FAA status site (list view)</a></div>
 </div>
-<div id="v-fl" hidden>
+<div id="v-fl" class="fr" style="margin-top:0" hidden>
 <div class="head"><div><h1>Build your trip</h1><div class="sub">Add each flight by its number. The trip builds itself.</div></div></div>
 <div class="lbl" style="margin-top:0">Airline</div>
 <div class="chips" id="chips"></div>
@@ -114,27 +115,27 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div id="res"></div>
 </div>
 <div id="v-set" hidden>
-<div class="lbl" style="margin-top:26px">Current trip</div>
+<div class="fr"><div class="lbl" style="margin-top:26px">Current trip</div>
 <button class="go" id="clr" style="background:#22305a;color:#dfe7ff">Clear current trip</button>
-<div class="note" id="clrn" style="margin-top:8px">Removes tracked flights, starred airports and the last search. Your key and your airport stay.</div>
-<div class="lbl" style="margin-top:26px">Your name</div>
-<div class="two"><input class="in" id="unm" type="text" maxlength="30" autocomplete="off" placeholder="Your name" style="margin:0"><button class="chip" id="unsave">Save</button></div>
-<div class="lbl" style="margin-top:26px">Live flight data</div>
+<div class="note" id="clrn" style="margin-top:8px">Removes tracked flights, starred airports and the last search. Your key and your airport stay.</div></div>
+<div class="fr"><div class="lbl" style="margin-top:26px">Your name</div>
+<div class="two"><input class="in" id="unm" type="text" maxlength="30" autocomplete="off" placeholder="Your name" style="margin:0"><button class="chip" id="unsave">Save</button></div></div>
+<div class="fr"><div class="lbl" style="margin-top:26px">Live flight data</div>
 <div class="note" id="rst" style="margin-top:0"></div>
-<div id="ibox"><div class="two" style="margin-top:10px"><input class="in" id="icode" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Invite code" style="margin:0"><button class="chip on" id="isave" style="background:#2b4fff;color:#fff">Connect</button></div></div>
-<div id="nbox" hidden>
+<div id="ibox"><div class="two" style="margin-top:10px"><input class="in" id="icode" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Invite code" style="margin:0"><button class="chip on" id="isave" style="background:#2b4fff;color:#fff">Connect</button></div></div></div>
+<div id="nbox" class="fr" hidden>
 <div class="lbl" style="margin-top:26px">Notifications</div>
 <div class="note" id="nst" style="margin-top:0"></div>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="chip on" id="non" style="background:#2b4fff;color:#fff">Turn on notifications</button><button class="chip" id="ntest" hidden>Send a test</button><button class="chip" id="noff" hidden>Turn off</button></div>
 </div>
-<div id="ownkey">
+<div id="ownkey" class="fr">
 <div class="lbl" style="margin-top:26px">Or use your own key</div>
 <div id="kbox"><div class="two"><input class="in" id="kin" type="text" name="adb-api-key" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-1p-ignore data-lpignore="true" placeholder="Paste flight data key" style="margin:0;-webkit-text-security:disc"><button class="chip on" id="ksave" style="background:#2b4fff;color:#fff">Save key</button></div></div>
 <div class="note" id="kst" style="margin-top:10px"></div>
 <button class="chip" id="ktest" style="margin-top:10px">Test saved key</button>
 <div class="note" style="margin-top:10px">You only do this once. The key is kept on this phone only.</div>
 </div>
-<div id="obox"><div class="lbl" style="margin-top:26px">Owner access</div>
+<div id="obox" class="fr"><div class="lbl" style="margin-top:26px">Owner access</div>
 <div class="two"><input class="in" id="oin" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-1p-ignore data-lpignore="true" placeholder="Owner code" style="margin:0;-webkit-text-security:disc"><button class="chip" id="ounl">Unlock</button></div>
 <div class="note" id="ost">Only for the person who runs this app.</div></div>
 <div id="people" hidden></div>
@@ -149,7 +150,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v1.10.3 · Dec 22, 2026';
+const VERSION='beta v1.10.4 · Dec 22, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
