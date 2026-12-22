@@ -150,7 +150,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v1.11.4 · Dec 22, 2026';
+const VERSION='beta v1.11.5 · Dec 22, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -496,7 +496,7 @@ function fxRows(l){const hr=(s,c)=>{const d=new Date(s);if(isNaN(d))return 'now'
 function wxRows(l){const hr=(s,c)=>{const d=new Date(s);if(isNaN(d))return 'now';d.setUTCMinutes(0);return atm(d,c).replace(':00','')};
   const a=l.out_a?null:(l.out_e||l.out_s),b=l.in_a?null:(l.in_e||l.in_s);
   return `<div class="inb"><b>Weather</b><br>${l.from||'?'} ${a&&Date.parse(a)>Date.now()?'at '+hr(a,l.from):'now'}: ${wxAt(l.from,l.fll,a)}<br>${l.to||'?'} ${b&&Date.parse(b)>Date.now()?'at '+hr(b,l.to):'now'}: ${wxAt(l.to,l.tll,b)}</div>`}
-const done=e=>e&&e.legs&&e.legs.length&&e.legs.every(l=>l.cancelled||(l.in_a&&Date.now()-Date.parse(l.in_a)>3*36e5));
+const done=e=>e&&e.legs&&e.legs.length&&e.legs.every(l=>l.cancelled||(l.in_a&&Date.now()-Date.parse(l.in_a)>30*6e4));   // 30 min after arrival a flight is finished: no more lookups, so no more units
 async function fetchFlight(x,force,manual){const k=x.c+x.n+'_'+x.date,prev=fdata.flights[k];
   if(done(prev))return;
   if(!force&&prev&&prev.checked&&!prev.error){const age=Date.now()-Date.parse(prev.checked);if(age<(x.date===ymd(0)?20:180)*6e4)return}
