@@ -148,7 +148,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v1.04.3 · Dec 21, 2026';
+const VERSION='beta v1.04.4 · Dec 21, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -379,7 +379,7 @@ document.addEventListener('click',e=>{
   if(e.target.closest('[data-rt]')&&rsel){const r=rsel;e.target.closest('[data-rt]').textContent='Searching\u2026';fetchRoute(r.o,r.d,r.date).then(()=>{showRes();keyUi()});return}
   const bkb=e.target.closest('[data-bk]');if(bkb){e.preventDefault();const id=bkb.dataset.bk,[k,i]=id.split('|');bkOpen[id]=!bkOpen[id];const x=saved.find(q=>fkey(q)===k);if(bkOpen[id]&&x)loadBackup(x,+i);else fl();return}
   const iab=e.target.closest('[data-inbadd]');if(iab){const k=iab.dataset.inbadd,f=document.querySelector('input[data-inb="'+k+'"]'),v=f?f.value.replace(/\D/g,''):'';if(!v)return;iab.textContent='Checking\u2026';if(f)f.blur();addInbound(k,v).then(()=>{fl();keyUi();liveLoad()});return}
-  const icb=e.target.closest('[data-inbchg]');if(icb){e.preventDefault();const en=fdata.flights[icb.dataset.inbchg],l0=en&&en.legs&&en.legs[0];{const xs=saved.find(q=>fkey(q)===icb.dataset.inbchg),g0=l0&&l0.guess;if(l0&&g0&&g0.ident)l0.inbWas={ident:g0.ident,from:g0.from||''};if(l0&&g0&&g0.by&&g0.ident)l0.inbSkip=String(g0.ident).slice(2);else if(relayOn())rcall('/inb',{k:icb.dataset.inbchg,num:''}).catch(()=>{});if(xs&&xs.inb){delete xs.inb;sv('flights',saved)}}if(l0){l0.guess=null;l0.guessAt=null;sv('fcache',fdata.flights)}fl();return}
+  const icb=e.target.closest('[data-inbchg]');if(icb){e.preventDefault();const en=fdata.flights[icb.dataset.inbchg],l0=en&&en.legs&&en.legs[0];{const xs=saved.find(q=>fkey(q)===icb.dataset.inbchg),g0=l0&&l0.guess;if(l0){l0.inbLocal=null;l0.inbShared=null;l0.inbChk=0}if(l0&&g0&&g0.ident)l0.inbWas={ident:g0.ident,from:g0.from||''};if(l0&&g0&&g0.by&&g0.ident)l0.inbSkip=String(g0.ident).slice(2);else if(relayOn())rcall('/inb',{k:icb.dataset.inbchg,num:''}).catch(()=>{});if(xs&&xs.inb){delete xs.inb;sv('flights',saved)}}if(l0){l0.guess=null;l0.guessAt=null;sv('fcache',fdata.flights)}fl();return}
   const chb=e.target.closest('[data-ch]');if(chb){const [k,i]=chb.dataset.ch.split('|');chb.textContent='Checking\u2026';fetchChain(k,+i).then(()=>{fl();showRes();keyUi()});return}
   const c=e.target.closest('[data-c]');
   if(e.target.dataset.r){chips=chips.filter(x=>x!==e.target.dataset.r);if(sel===e.target.dataset.r)sel='UA';sv('chips',chips);sv('sel',sel);fl();return}
@@ -502,7 +502,7 @@ async function fetchFlight(x,force,manual){const k=x.c+x.n+'_'+x.date,prev=fdata
     let legs=all.filter(l=>(!x.o||l.from===x.o)&&(!x.d||l.to===x.d));legs.sort((p,q)=>p.out_s<q.out_s?-1:1);
     if(x.o&&x.d){const ex=x.dep?legs.filter(l=>l.out_s===x.dep):[];legs=(ex.length?ex:legs).slice(0,1);if(!legs.length){if(prev&&prev.legs){fdata.flights[k]=Object.assign({},prev,{checked:stamp()});sv('fcache',fdata.flights);return}legs=[]}}
     else{if(!legs.length)legs=all.slice().sort((p,q)=>p.out_s<q.out_s?-1:1);legs=legs.slice(0,3)}
-    legs.forEach(l=>{const o=((prev&&prev.legs)||[]).find(p=>p.from===l.from&&p.to===l.to);if(o){l.chain=o.chain;l.guess=o.guess;l.guessAt=o.guessAt;l.guessReg=o.guessReg;l.inbTry=o.inbTry;l.inbSkip=o.inbSkip;l.swap=o.swap;l.inbWas=o.inbWas;l.inbAt=o.inbAt;l.regSig=o.regSig;l.inbPosted=o.inbPosted;if(!l.reg)l.reg=o.reg;l.gate0=o.gate0||o.gate_o||null}if(!l.gate0&&l.gate_o)l.gate0=l.gate_o});
+    legs.forEach(l=>{const o=((prev&&prev.legs)||[]).find(p=>p.from===l.from&&p.to===l.to);if(o){l.chain=o.chain;l.guess=o.guess;l.guessAt=o.guessAt;l.guessReg=o.guessReg;l.inbTry=o.inbTry;l.inbSkip=o.inbSkip;l.swap=o.swap;l.inbWas=o.inbWas;l.inbLocal=o.inbLocal;l.inbAt=o.inbAt;l.regSig=o.regSig;l.inbPosted=o.inbPosted;if(!l.reg)l.reg=o.reg;l.gate0=o.gate0||o.gate_o||null}if(!l.gate0&&l.gate_o)l.gate0=l.gate_o});
     fdata.flights[k]={legs,checked:stamp()};for(const l of legs){typedOff(l);await guessInbound(x,l);await refreshInbound(x,l)}}
   catch(e){fdata.flights[k]=prev&&prev.legs?Object.assign({},prev,{warn:emsg(e)}):{error:emsg(e),checked:stamp()}}
   sv('fcache',fdata.flights);if(offDirty){offDirty=false;sv('apoff',OFF)}}
@@ -530,7 +530,7 @@ async function addInbound(k,num,by,was){const e=fdata.flights[k],l=e&&e.legs&&e.
       const c=(Array.isArray(data)?data:[]).filter(f=>!f.isCargo).map(slimA).filter(y=>y.to===l.from&&(y.in_s||y.in_e)).map(y=>({y,t:Date.parse(y.in_a||y.in_e||y.in_s)})).filter(o=>o.t&&o.t<dep&&dep-o.t<20*36e5).sort((p,q)=>q.t-p.t);
       if(c.length){const og=l.guess&&l.guess.typed?l.guess:null,old=og?{ident:og.ident,from:og.from}:(l.inbWas||(was?{ident:id.slice(0,2)+was,from:''}:null));
         l.guess=Object.assign({n:1,sure:true,typed:true,qdate:d,liveAt:stamp()},c[0].y);if(by)l.guess.by=by;l.guessAt=stamp();l.inbAt=Date.now();l.inbWas=null;
-        if(old&&old.ident&&old.ident!==l.guess.ident)l.swap={was:old.ident,wasFrom:old.from||''};if(!by){if(x.inb!==num){x.inb=num;sv('flights',saved)}if(relayOn())rcall('/inb',{k,num}).catch(()=>{})}break}}
+        if(old&&old.ident&&old.ident!==l.guess.ident)l.swap={was:old.ident,wasFrom:old.from||''};if(!by){l.inbLocal={n:num,ok:false};l.inbShared={num,mine:true};l.inbChk=Date.now();if(relayOn()){try{await rcall('/inb',{k,num});l.inbLocal.ok=true}catch(e){}}}else l.inbLocal=null;break}}
     if(!(l.guess&&l.guess.typed))l.inbErr='No '+id.slice(0,2)+' '+num+' flight into '+l.from+' found before this departure.'}catch(er){l.inbErr=emsg(er)}
   sv('fcache',fdata.flights)}
 // once the inbound flight is known, follow that flight by its number so its status stays current
@@ -677,7 +677,7 @@ document.addEventListener('click',async e=>{const t=e.target;
   if(t.id==='folx'){e.preventDefault();lss('fol','');location.href=location.pathname;return}
   if(t.id==='shr'){e.preventDefault();const n=$('shn');try{await syncPush(true);const j=await rcall('/share',{});lss('shared','1');const txt='Follow my trip live in Travel Status: '+j.link;if(navigator.share){try{await navigator.share({text:txt})}catch(er){}}else{try{await navigator.clipboard.writeText(j.link)}catch(er){}}shareUi();$('shn').innerHTML='Anyone with the link can watch this trip, view only. <span style="word-break:break-all">'+esc(j.link)+'</span> <a href="#" id="shx" style="color:#9db4ff">Stop sharing</a>'}catch(er){if(n)n.innerHTML='<span style="color:#ff8a8a">'+esc(emsg(er))+'</span>'}return}
   if(t.id==='shx'){e.preventDefault();try{await rcall('/share',{off:true});lss('shared','');$('shn')&&($('shn').textContent='');shareUi()}catch(er){}return}});
-let syncSnap=null,syncT=null;const snap=()=>JSON.stringify([saved.map(x=>[x.c,x.n,x.o,x.d,x.date,x.inb||'']),trip&&[trip.o,trip.d,trip.date,!!trip.auto],watch.map(x=>[x.c,x.n,x.o,x.d,x.date])]);
+let syncSnap=null,syncT=null;const snap=()=>JSON.stringify([saved.map(x=>[x.c,x.n,x.o,x.d,x.date]),trip&&[trip.o,trip.d,trip.date,!!trip.auto],watch.map(x=>[x.c,x.n,x.o,x.d,x.date])]);
 window.syncSoon=()=>{if(FOL||!(ocode||uid)||syncSnap===null||snap()===syncSnap)return;clearTimeout(syncT);syncT=setTimeout(()=>syncPush(),1500)};
 async function syncPush(force){if(FOL||!(ocode||uid))return;const s0=snap();if(!force&&s0===syncSnap)return;clearTimeout(syncT);const ts=Date.now();try{await rcall('/trip',{flights:saved,trip,watch,ts});syncSnap=s0;lss('tripts',String(ts))}catch(e){}}
 // a typed inbound flight lives in this device's cache: make sure it is attached to the trip and known to the relay
@@ -685,26 +685,23 @@ async function syncPush(force){if(FOL||!(ocode||uid))return;const s0=snap();if(!
 // Not tied to the flight's own refresh timing. A failed lookup is retried after 2 minutes and says why.
 let inbBusy=false;
 async function inbApply(){if(FOL||inbBusy||!live())return;inbBusy=true;let ch=false,sf=false;
-  try{for(const x of saved){const k=fkey(x),L=legsOf(x),l=L&&L[0];if(!l||l.reg||l.regSig||l.out_a||l.cancelled)continue;
+  try{for(const x of saved){const k=fkey(x),L=legsOf(x),l=L&&L[0];if(x.inb){delete x.inb;sf=true}if(!l||l.reg||l.regSig||l.out_a||l.cancelled)continue;
       const g=l.guess&&l.guess.typed?l.guess:null,cur=g?String(g.ident).slice(2).replace(/\D/g,''):'';
-      let j=l.inbShared||null;if(!l.inbChk||Date.now()-l.inbChk>=2*6e4||!cur){try{j=await rcall('/inb?k='+k);l.inbShared=j;l.inbChk=Date.now()}catch(e){}}
-      let num=x.inb||'',by='',was=(j&&j.was)||'';
-      // someone (or another device of mine) set a newer inbound flight than the one this device holds
-      if(j&&j.num&&j.num!==num&&j.num!==l.inbSkip&&(!num||(j.at||0)>(l.inbAt||0))){num=j.num;by=j.mine?'':(j.name||'another traveler');if(j.mine){if(x.inb!==num){x.inb=num;sf=true}}else if(x.inb){delete x.inb;sf=true}}
-      if(!num||num===cur)continue;const t=l.inbTry;if(t&&t.n===num&&(t.none||Date.now()-t.at<2*6e4))continue;
-      const before=l.guess;await addInbound(k,num,by,was);const ok=!!(l.guess&&l.guess.typed&&String(l.guess.ident).slice(2)===num);l.inbTry={n:num,at:Date.now(),none:!ok&&/^No /.test(l.inbErr||'')};
+      // typed on this device but the relay has not confirmed it yet: send it again, and do not let an older shared number undo it
+      if(l.inbLocal&&!l.inbLocal.ok){if(l.inbLocal.n!==cur){l.inbLocal=null}else{try{await rcall('/inb',{k,num:cur});l.inbLocal.ok=true;l.inbChk=0}catch(e){}continue}}
+      let j=l.inbShared||null;if(!l.inbChk||Date.now()-l.inbChk>=2*6e4||!cur){try{j=await rcall('/inb?k='+k);l.inbShared=j;l.inbChk=Date.now()}catch(e){continue}}
+      if(j&&!j.num&&!j.at&&cur&&g&&!g.by&&!l.inbLocal){l.inbLocal={n:cur,ok:false};try{await rcall('/inb',{k,num:cur});l.inbLocal.ok=true;l.inbShared={num:cur,mine:true}}catch(e){}continue}
+      const num=(j&&j.num)||'';if(!num||num===cur||num===l.inbSkip)continue;
+      const t=l.inbTry;if(t&&t.n===num&&(t.none||Date.now()-t.at<2*6e4))continue;
+      const before=l.guess;await addInbound(k,num,j.mine?'me':(j.name||'another traveler'),j.was||'');if(l.guess&&l.guess.by==='me')delete l.guess.by;
+      const ok=!!(l.guess&&l.guess.typed&&String(l.guess.ident).slice(2)===num);l.inbTry={n:num,at:Date.now(),none:!ok&&/^No /.test(l.inbErr||'')};
       if(!ok){if(before&&!l.guess)l.guess=before;if(l.inbErr)l.inbErr='Inbound flight '+num+': '+l.inbErr}ch=true}}catch(e){}
-  inbBusy=false;if(sf)sv('flights',saved);if(ch){sv('fcache',fdata.flights);fl();liveLoad()}}
-async function inbFix(){let ch=false;for(const x of saved){const L=legsOf(x),l=L&&L[0],g=l&&l.guess;if(!g||!g.typed||g.by||!g.ident)continue;const n=String(g.ident).slice(2).replace(/\D/g,'');if(!n)continue;
-    if(!x.inb){x.inb=n;ch=true}if(x.inb!==n)continue;
-    if(l.inbPosted!==n){try{await rcall('/inb',{k:fkey(x),num:n});l.inbPosted=n;sv('fcache',fdata.flights)}catch(e){}}}
-  if(ch){try{localStorage.setItem('flights',JSON.stringify(saved))}catch(e){}await syncPush(true)}}
+  inbBusy=false;if(sf){try{localStorage.setItem('flights',JSON.stringify(saved))}catch(e){}}if(ch){sv('fcache',fdata.flights);fl();liveLoad()}}
 async function syncPull(){if(FOL||!(ocode||uid))return;
   try{const j=await rcall('/trip'),lt=+lsg('tripts')||0;
     if(j.ts>lt&&((j.flights||[]).length||(j.watch||[]).length||lt)){const fresh=(j.flights||[]).filter(x=>x.date>=ymd(0));lss('tripts',String(j.ts));saved=fresh;trip=fresh.length?j.trip:null;watch=(j.watch||[]).filter(x=>x.date>=ymd(0));syncSnap=snap();sv('flights',saved);sv('trip',trip);sv('watch',watch);fl();showRes();loadFlights(true)}
     else{if(syncSnap===null)syncSnap='';if(saved.length||watch.length||lt)await syncPush();else syncSnap=snap()}}catch(e){}
-  try{await inbApply()}catch(e){}
-  try{await inbFix()}catch(e){}}
+  try{await inbApply()}catch(e){}}
 function keyUi(){const gs=$('segset');if(gs){const no=!live()||blocked||(!relayOn()&&keyUi.ok===false);gs.style.color=no?'#ff4d4d':'';gs.setAttribute('aria-label',no?'Settings, live flight data needs attention':'Settings')}
   $('khint').innerHTML=live()?'':'Live data is off. Open Settings \u2699.';userUi();const st=$('kst');if(!st)return;if(keyUi.hold)return;st.style.color=keyUi.ok?'#4ade80':'';st.textContent=pkey()?((keyUi.ok?'Key works \u2713 \u00b7 ':'')+'Key saved \u2713 (ends in \u2026'+pkey().slice(-4)+', '+pkey().length+' characters) \u00b7 '+units()+' of '+CAP+' lookup units used this month. Paste a new key above to replace it.'):'No key saved yet.'}
 let meAl=null,nmsg='';
