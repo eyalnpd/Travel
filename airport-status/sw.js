@@ -1,4 +1,4 @@
-const C='apt-v1.06.0',A=['./','./index.html','./manifest.webmanifest','./icon-192.png'];
+const C='apt-v1.06.1',A=['./','./index.html','./manifest.webmanifest','./icon-192.png'];
 const RELAY='https://travel-relay.eyal-6ba.workers.dev';
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>c.addAll(A)))});
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));

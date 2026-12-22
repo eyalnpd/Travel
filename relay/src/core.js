@@ -48,7 +48,7 @@ function brief(path, txt) {
     const stOf = (f) => String(f.status || "").replace(/ /g, "");
     const f = list.find((f) => !f.isCargo && !/^(Arrived|Cancel)/.test(stOf(f))) || list[0];
     const dep = f.departure || {}, arr = f.arrival || {}, st = stOf(f);
-    const hh = (t) => { const m = /(\d\d):(\d\d)/.exec((t && t.local) || ""); if (!m) return ""; const h = +m[1]; return ((h + 11) % 12) + 1 + ":" + m[2] + (h < 12 ? " AM" : " PM"); };
+    const hh = (t) => { const m = /(\d\d):(\d\d)/.exec((t && t.local) || ""); if (!m) return ""; return m[1] + ":" + m[2]; };
     const ms = (t) => (t && t.utc ? Date.parse(t.utc.replace(" ", "T")) : NaN);
     const o = { r: ((dep.airport || {}).iata || "?") + "\u2192" + ((arr.airport || {}).iata || "?") };
     if (/^Cancel/.test(st)) { o.s = "Cancelled"; o.c = "r"; }
@@ -409,7 +409,7 @@ export async function handle(req, env, st) {
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 23, liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 24, liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
   if (p === "/cron") {
     if (!env.OWNER_CODE || req.headers.get("x-internal") !== env.OWNER_CODE) return J({ error: "notfound" }, 404);
     await faaPull(st, "events");
@@ -617,6 +617,18 @@ export async function handle(req, env, st) {
     await st.put("u:owner", u);
     const m = await st.list({ prefix: "u:" });
     const out = [];
+    // mark each looked-up flight: T = on that person's trip, W = watched, I = the inbound flight someone typed for a trip flight
+    const tagsOf = async (pid) => {
+      const tr = (await st.get("t:" + pid)) || {}, T = {};
+      for (const f of tr.watch || []) T[f.c + f.n] = "W";
+      for (const f of tr.flights || []) {
+        T[f.c + f.n] = "T";
+        const ib = await st.get("inb:" + f.c + f.n + "_" + f.date);
+        if (ib && ib.num && !T[f.c + ib.num]) T[f.c + ib.num] = "I";
+      }
+      return T;
+    };
+    for (const [k, v] of m) { const T = (v.acts || []).some((a) => /^checked /.test(a.a)) ? await tagsOf(k.slice(2)) : {}; v.acts = (v.acts || []).map((a) => { const g = /^checked (\S+)/.exec(a.a), tag = g && T[g[1]]; return tag ? { ...a, tag } : a; }); }
     for (const [k, v] of m) out.push({ id: k.slice(2), name: v.name, owner: !!v.owner, blocked: !!v.blocked, blockedAt: v.blockedAt || null, made: v.made, opened: v.opened || null, last: v.last || null, units: v.day === day(now) ? v.units || 0 : 0, cap: capOf(v), alerts: alertsOn(v, k.slice(2)), phones: (v.push || []).length, acts: v.acts || [] });
     out.sort((a, b) => (b.owner - a.owner) || ((b.last || 0) - (a.last || 0)));
     const tt = (await st.get("tot")) || { calls: 0, units: 0, day: "", dcalls: 0, dunits: 0, since: now };
