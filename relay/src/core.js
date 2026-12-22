@@ -436,18 +436,63 @@ async function faGet(st, env, now, path) {
 }
 const faPub = (b) => ({ month: b.month, spent: b.spent || 0, limit: FA_LIMIT, calls: b.calls || 0, billed: b.real, usageCheck: b.usageStatus == null ? null : b.usageStatus });
 const FAMEM = new Map();
+// one flight as FlightAware sees it (1 call, 2 when an inbound flight has to be named). Returns { v } | { stop } | { err }.
+async function faFlight(st, env, now, ident, date, from, prevInb) {
+  const a = await faGet(st, env, now, "/flights/" + ident + "?max_pages=1");
+  if (a.stop) return { stop: true, b: a.b };
+  if (!a.j) return { err: a.err, b: a.b };
+  const loc = (t, tz) => { try { return new Date(t).toLocaleDateString("en-CA", { timeZone: tz || "UTC" }); } catch (e) { return String(t).slice(0, 10); } };
+  const list = (a.j.flights || []).filter((f) => f.scheduled_out || f.scheduled_off);
+  const on = (f) => loc(f.scheduled_out || f.scheduled_off, (f.origin || {}).timezone) === date;
+  const f = list.find((f) => on(f) && (!from || (f.origin || {}).code_iata === from)) || list.find(on);
+  if (!f) return { v: { ok: true, found: false }, b: a.b };
+  const v = { ok: true, found: true, flight: { ident: f.ident_iata || f.ident, status: f.status || "", o: (f.origin || {}).code_iata || "", d: (f.destination || {}).code_iata || "", otz: (f.origin || {}).timezone || "", dtz: (f.destination || {}).timezone || "",
+    out_s: f.scheduled_out || null, out_e: f.estimated_out || null, out_a: f.actual_out || null, in_s: f.scheduled_in || null, in_e: f.estimated_in || null, in_a: f.actual_in || null,
+    gate_o: f.gate_origin || "", gate_d: f.gate_destination || "", term_o: f.terminal_origin || "", term_d: f.terminal_destination || "", bag: f.baggage_claim || "", reg: f.registration || "", type: f.aircraft_type || "", cancelled: !!f.cancelled, diverted: !!f.diverted, inbound: null, inbId: f.inbound_fa_flight_id || "" } };
+  if (f.inbound_fa_flight_id) {
+    if (prevInb && prevInb.id === f.inbound_fa_flight_id && prevInb.ident) v.flight.inbound = prevInb;
+    else {
+      const i2 = await faGet(st, env, now, "/flights/" + encodeURIComponent(f.inbound_fa_flight_id) + "?max_pages=1");
+      const g = i2.j && (i2.j.flights || [])[0];
+      v.flight.inbound = g ? { id: f.inbound_fa_flight_id, ident: g.ident_iata || g.ident, o: (g.origin || {}).code_iata || "", reg: g.registration || "", in_e: g.estimated_in || g.scheduled_in || null, in_a: g.actual_in || null, status: g.status || "" } : { ident: "", note: i2.stop ? "allowance reached" : "not returned" };
+    }
+  }
+  return { v, b: a.b };
+}
+// Trip flights registered by the apps: asked at three moments only (about 14 h, 3 h and 60 min before departure),
+// and not at all once the gate and the aircraft/inbound flight are already known.
+const FA_CP = [[14 * 60, 180, "a"], [180, 60, "b"], [60, 0, "c"]];
+async function runFa(st, env, now) {
+  if (!env.FA_KEY) return;
+  const all = await st.list({ prefix: "fac:" });
+  let n = 0;
+  for (const [k, r] of all) {
+    if (now > r.dep + 6 * 3600000) { await st.delete(k); continue; }
+    const mins = (r.dep - now) / 60000, cp = FA_CP.find((c) => mins <= c[0] && mins > c[1]);
+    if (!cp || (r.cp || {})[cp[2]]) continue;
+    const F = r.v && r.v.flight;
+    r.cp = { ...(r.cp || {}), [cp[2]]: now };
+    if (F && F.gate_o && (F.reg || (F.inbound && F.inbound.ident))) { await st.put(k, r); continue; }
+    if (n++ >= 6) break;
+    const x = await faFlight(st, env, now, r.ident, r.date, r.o, F && F.inbound);
+    if (x.v && x.v.found) { r.v = x.v; r.at = now; }
+    r.last = x.stop ? "limit" : x.err != null ? "err " + x.err : x.v && !x.v.found ? "not found" : "ok";
+    await st.put(k, r);
+  }
+}
 export async function handle(req, env, st) {
   const H = cors(req);
   const J = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...H, "content-type": "application/json", "cache-control": "no-store" } });
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 26, liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faKeySet: !!env.FA_KEY, fa: env.FA_KEY ? faPub((await st.get("fa")) || {}) : null, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 27, liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faKeySet: !!env.FA_KEY, fa: env.FA_KEY ? faPub((await st.get("fa")) || {}) : null, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
   if (p === "/cron") {
     if (!env.OWNER_CODE || req.headers.get("x-internal") !== env.OWNER_CODE) return J({ error: "notfound" }, 404);
     await faaPull(st, "events");
     const o = MEM.get("faa:ops");
     if (!o || now - o.at > 600000) await faaPull(st, "ops");
+    try { await runFa(st, env, now); } catch (e) { await st.put("faerr", { at: now, err: String(e).slice(0, 200) }); }
     try { await runLive(st, now); } catch (e) { await st.put("liveerr", { at: now, err: String(e).slice(0, 200) }); }
     try { await runAlerts(env, st, now); } catch (e) { await st.put("alerterr", { at: now, err: String(e).slice(0, 200) }); }
     return J({ ok: true });
@@ -560,6 +605,18 @@ export async function handle(req, env, st) {
     return J({ ok: true, code: (u.pushLast || {}).code || 0, why: (u.pushLast || {}).why || "", phones: (u.push || []).length });
   }
   // an inbound flight number someone typed for a flight and day: shared with everyone tracking that flight
+  if (p === "/fa/reg" && req.method === "POST") {
+    if (!env.FA_KEY) return J({ ok: true, off: true, v: null });
+    const k = String(body.k || ""), ident = String(body.ident || "").toUpperCase(), o = String(body.o || "").toUpperCase().slice(0, 3), dep = Number(body.dep) || 0;
+    const m = /^([A-Z0-9]{2})(\d{1,4})_(\d{4}-\d\d-\d\d)$/.exec(k);
+    if (!m || !/^[A-Z]{3}\d{1,4}$/.test(ident) || !dep) return J({ error: "path", message: "Unknown flight" }, 400);
+    const tr = (await st.get("t:" + id)) || {};
+    if (!(tr.flights || []).some((f) => f.c + f.n === m[1] + m[2] && f.date === m[3])) return J({ ok: true, v: null });
+    let r = await st.get("fac:" + k);
+    if (!r) { r = { ident, o, date: m[3], dep, cp: {}, v: null }; await st.put("fac:" + k, r); }
+    else if (Math.abs(r.dep - dep) > 60000 && Math.abs(r.dep - dep) < 12 * 3600000) { r.dep = dep; await st.put("fac:" + k, r); }
+    return J({ ok: true, v: r.v && r.v.found ? r.v.flight : null, at: r.at || null });
+  }
   if (p === "/sig") {
     const q = String(url.searchParams.get("p") || "");
     if (!/^(reg\/[A-Z0-9-]{3,8}|callsign\/[A-Z]{3}\d{1,4}[A-Z]?|point\/-?\d{1,3}(\.\d{1,5})?\/-?\d{1,3}(\.\d{1,5})?\/\d{1,3})$/.test(q)) return J({ error: "path", message: "Unknown lookup" }, 400);
@@ -662,21 +719,11 @@ export async function handle(req, env, st) {
     if (!/^[A-Z]{3}\d{1,4}$/.test(ident) || !/^\d{4}-\d\d-\d\d$/.test(date)) return J({ error: "path", message: "Flight number and day needed" }, 400);
     const ck = ident + "|" + date + "|" + from, hit = FAMEM.get(ck);
     if (hit && now - hit.at < 120000) return J({ ...hit.v, budget: faPub(await faBudget(st, env, now)), cached: true });
-    const a = await faGet(st, env, now, "/flights/" + ident + "?max_pages=1");
-    if (a.stop) return J({ error: "falimit", message: "FlightAware free allowance for this month is used up ($" + a.b.spent.toFixed(2) + " of $" + FA_LIMIT.toFixed(2) + "). Nothing more is asked until next month.", budget: faPub(a.b) }, 429);
-    if (!a.j) return J({ error: "fa", message: "FlightAware answered " + a.err, budget: faPub(a.b) }, 502);
-    const loc = (t, tz) => { try { return new Date(t).toLocaleDateString("en-CA", { timeZone: tz || "UTC" }); } catch (e) { return String(t).slice(0, 10); } };
-    const list = (a.j.flights || []).filter((f) => f.scheduled_out || f.scheduled_off);
-    const f = list.find((f) => loc(f.scheduled_out || f.scheduled_off, (f.origin || {}).timezone) === date && (!from || (f.origin || {}).code_iata === from)) || list.find((f) => loc(f.scheduled_out || f.scheduled_off, (f.origin || {}).timezone) === date);
-    if (!f) return J({ ok: true, found: false, budget: faPub(a.b) });
-    const v = { ok: true, found: true, flight: { ident: f.ident_iata || f.ident, status: f.status || "", o: (f.origin || {}).code_iata || "", d: (f.destination || {}).code_iata || "", otz: (f.origin || {}).timezone || "", dtz: (f.destination || {}).timezone || "",
-      out_s: f.scheduled_out || null, out_e: f.estimated_out || null, out_a: f.actual_out || null, in_s: f.scheduled_in || null, in_e: f.estimated_in || null, in_a: f.actual_in || null,
-      gate_o: f.gate_origin || "", gate_d: f.gate_destination || "", term_o: f.terminal_origin || "", term_d: f.terminal_destination || "", bag: f.baggage_claim || "", reg: f.registration || "", type: f.aircraft_type || "", cancelled: !!f.cancelled, diverted: !!f.diverted, inbound: null } };
-    if (f.inbound_fa_flight_id) {
-      const i2 = await faGet(st, env, now, "/flights/" + encodeURIComponent(f.inbound_fa_flight_id) + "?max_pages=1");
-      const g = i2.j && (i2.j.flights || [])[0];
-      v.flight.inbound = g ? { ident: g.ident_iata || g.ident, o: (g.origin || {}).code_iata || "", reg: g.registration || "", in_e: g.estimated_in || g.scheduled_in || null, in_a: g.actual_in || null, status: g.status || "" } : { ident: "", note: i2.stop ? "allowance reached" : "not returned" };
-    }
+    const x = await faFlight(st, env, now, ident, date, from, null);
+    if (x.stop) return J({ error: "falimit", message: "FlightAware free allowance for this month is used up ($" + x.b.spent.toFixed(2) + " of $" + FA_LIMIT.toFixed(2) + "). Nothing more is asked until next month.", budget: faPub(x.b) }, 429);
+    if (!x.v) return J({ error: "fa", message: "FlightAware answered " + x.err, budget: faPub(x.b) }, 502);
+    if (!x.v.found) return J({ ok: true, found: false, budget: faPub(x.b) });
+    const v = x.v;
     if (FAMEM.size > 50) FAMEM.clear();
     FAMEM.set(ck, { at: now, v });
     return J({ ...v, budget: faPub(await faBudget(st, env, now)) });
