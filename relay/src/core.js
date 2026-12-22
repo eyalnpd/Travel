@@ -668,7 +668,7 @@ export async function handle(req, env, st) {
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 43, guards: { signal: { tiers: SIG_TIER, perMinute: SIG_MIN, perPersonLookups: SIG_USER, held: FEEDN.held }, flightData: { allPerDay: ALL_CAP, usedToday: await allUsed(st, now), perPerson: DAY_CAP }, flightAware: { perMonthUSD: FA_LIMIT, perDay: FA_DAY, perMinute: FA_MIN } }, feeds: { day: FEEDN.day, used: FEEDN.n, budget: Object.fromEntries(FEEDS.map((f) => [f.id, f.budget])), restingMin: Object.fromEntries(Object.entries(FEEDN.cool).map(([k, v]) => [k, Math.max(0, Math.round((v - now) / 60000))])), lastErr: FEEDN.err }, cron: await (async () => { const k = await st.get("cronmark"); return k ? { ageS: Math.round((now - k.at) / 1000), steps: k.steps } : null; })(), faErr: (await st.get("faerr")) || null, fac: [...(await st.list({ prefix: "fac:" }))].map(([k, r]) => ({ k: k.slice(4), nm: r.nm, dep: r.dep, cp: Object.keys(r.cp || {}), push: r.push || null, fb: r.fb || null, last: r.last || null, has: !!(r.v && r.v.flight), out: !!(r.v && r.v.flight && r.v.flight.out_a), off: !!(r.v && r.v.flight && r.v.flight.off_a), posOnce: r.posOnce || null, posRes: r.posRes || null })), feedPausedMin: Math.max(0, Math.round((((await st.get("feedpause")) || 0) - now) / 60000)), live: [...(await st.list({ prefix: "lv:" }))].map(([k, q]) => ({ k: k.slice(3), ev: Object.keys(q.ev || {}), lastAgeS: q.last ? Math.round((now - q.last.t) / 1000) : null, air: q.last ? !q.last.g : null, polledAgeS: q.polled ? Math.round((now - q.polled) / 1000) : null, nm: q.nm, dep: q.dep, regAt: q.regAt || 0, miss: q.miss || 0, feedErr: q.feedErr == null ? null : q.feedErr, depInMin: Math.round((q.dep - now) / 60000), cs: q.cs || null })), liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faKeySet: !!env.FA_KEY, fa: env.FA_KEY ? faPub((await st.get("fa")) || {}) : null, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 44, guards: { signal: { tiers: SIG_TIER, perMinute: SIG_MIN, perPersonLookups: SIG_USER, held: FEEDN.held }, flightData: { allPerDay: ALL_CAP, usedToday: await allUsed(st, now), perPerson: DAY_CAP }, flightAware: { perMonthUSD: FA_LIMIT, perDay: FA_DAY, perMinute: FA_MIN } }, feeds: { day: FEEDN.day, used: FEEDN.n, budget: Object.fromEntries(FEEDS.map((f) => [f.id, f.budget])), restingMin: Object.fromEntries(Object.entries(FEEDN.cool).map(([k, v]) => [k, Math.max(0, Math.round((v - now) / 60000))])), lastErr: FEEDN.err }, cron: await (async () => { const k = await st.get("cronmark"); return k ? { ageS: Math.round((now - k.at) / 1000), steps: k.steps } : null; })(), faErr: (await st.get("faerr")) || null, fac: [...(await st.list({ prefix: "fac:" }))].map(([k, r]) => ({ k: k.slice(4), nm: r.nm, dep: r.dep, cp: Object.keys(r.cp || {}), push: r.push || null, fb: r.fb || null, last: r.last || null, has: !!(r.v && r.v.flight), out: !!(r.v && r.v.flight && r.v.flight.out_a), off: !!(r.v && r.v.flight && r.v.flight.off_a), posOnce: r.posOnce || null, posRes: r.posRes || null })), feedPausedMin: Math.max(0, Math.round((((await st.get("feedpause")) || 0) - now) / 60000)), live: [...(await st.list({ prefix: "lv:" }))].map(([k, q]) => ({ k: k.slice(3), ev: Object.keys(q.ev || {}), lastAgeS: q.last ? Math.round((now - q.last.t) / 1000) : null, air: q.last ? !q.last.g : null, polledAgeS: q.polled ? Math.round((now - q.polled) / 1000) : null, nm: q.nm, dep: q.dep, regAt: q.regAt || 0, miss: q.miss || 0, feedErr: q.feedErr == null ? null : q.feedErr, depInMin: Math.round((q.dep - now) / 60000), cs: q.cs || null })), liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faKeySet: !!env.FA_KEY, fa: env.FA_KEY ? faPub((await st.get("fa")) || {}) : null, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
   if (p === "/cron") {
     if (!env.OWNER_CODE || req.headers.get("x-internal") !== env.OWNER_CODE) return J({ error: "notfound" }, 404);
     const mark = { at: now, steps: [] };
@@ -681,6 +681,7 @@ export async function handle(req, env, st) {
     try { await runAlerts(env, st, now); } catch (e) { await st.put("alerterr", { at: now, err: String(e).slice(0, 200) }); }
     mark.steps.push("done " + (Date.now() - now) + "ms"); await st.put("cronmark", mark);
     await st.put("feedn", { day: FEEDN.day, n: FEEDN.n });
+    if (Math.floor(now / 60000) % 30 === 0) { for (const [k, v] of await st.list({ prefix: "adb:" })) if (now - v.t > 24 * 3600000) await st.delete(k); }
     return J({ ok: true });
   }
   if (p === "/faa/events" || p === "/faa/ops") {
@@ -762,9 +763,21 @@ export async function handle(req, env, st) {
     const path = p.slice(4);
     if (!OK_PATH.test(path) || path.includes("..")) return J({ error: "path", message: "Not allowed" }, 400);
     const c = cost(path);
-    if (u.day === day(now) && !owner && (u.units || 0) + c > capOf(u)) return J({ error: "cap", message: "Daily limit reached. Try again tomorrow." }, 429);
-    const ck = path + url.search, hit = cget(ck, ttl(path));
-    if (!hit && (await allUsed(st, now)) + c > ALL_CAP) return J({ error: "cap", message: "The app has used its flight data for today. Back tomorrow." }, 429);
+    // What one person's app has fetched is shared with everyone following the same flight:
+    // a fresh stored answer is free for all, and someone at their daily limit still gets the latest answer anyone got.
+    const ck = path + url.search;
+    let hit = cget(ck, ttl(path));
+    const kept = hit ? null : await st.get("adb:" + ck);
+    if (!hit && kept && now - kept.t < ttl(path) * 1000) hit = kept;
+    const overMe = u.day === day(now) && !owner && (u.units || 0) + c > capOf(u), overAll = !hit && (await allUsed(st, now)) + c > ALL_CAP;
+    if (!hit && (overMe || overAll)) {
+      if (kept && now - kept.t < 12 * 3600000) {
+        note(u, what(path), 0, now, kept.status === 200 ? brief(path, kept.body) : null);
+        await st.put("u:" + id, u);
+        return new Response(kept.status === 204 ? null : kept.body, { status: kept.status, headers: { ...H, "content-type": kept.ct, "cache-control": "no-store", "x-cache": "shared", "x-age": String(Math.round((now - kept.t) / 1000)) } });
+      }
+      return J({ error: "cap", message: overMe ? "Daily limit reached. Try again tomorrow." : "The app has used its flight data for today. Back tomorrow." }, 429);
+    }
     if (hit) {
       note(u, what(path), 0, now, hit.status === 200 ? brief(path, hit.body) : null);
       await st.put("u:" + id, u);
@@ -774,6 +787,7 @@ export async function handle(req, env, st) {
     const txt = await r.text();
     const ct = r.headers.get("content-type") || "application/json";
     if (r.ok || r.status === 204 || r.status === 404) cset(ck, { status: r.status, body: txt, ct });
+    if (r.ok && txt.length < 100000) await st.put("adb:" + ck, { t: now, status: r.status, body: txt, ct });
     note(u, what(path), r.ok ? c : 0, now, r.ok ? brief(path, txt) : null);
     await st.put("u:" + id, u);
     await addTotal(st, now, c, r.ok);
