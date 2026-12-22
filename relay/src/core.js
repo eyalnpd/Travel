@@ -409,7 +409,7 @@ export async function handle(req, env, st) {
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 24, liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 25, liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
   if (p === "/cron") {
     if (!env.OWNER_CODE || req.headers.get("x-internal") !== env.OWNER_CODE) return J({ error: "notfound" }, 404);
     await faaPull(st, "events");
@@ -552,11 +552,20 @@ export async function handle(req, env, st) {
       const num = String(body.num || "");
       if (!num) { if (rec && rec.by === id && rec.num) await st.put("inb:" + k, { num: "", was: rec.num, by: id, name: rec.name || "", at: now }); return J({ ok: true }); }
       if (!/^\d{1,4}$/.test(num)) return J({ error: "path", message: "Flight numbers are digits only" }, 400);
+      // what any app has learned about this inbound flight (left, landed, tail, gate): kept so everyone else gets it for free
+      const S = body.st && typeof body.st === "object" ? body.st : null, stc = {};
+      if (S) {
+        for (const f of ["out_a", "in_a", "in_e"]) if (typeof S[f] === "string" && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(S[f])) stc[f] = S[f];
+        if (typeof S.reg === "string" && /^[A-Za-z0-9-]{3,8}$/.test(S.reg)) stc.reg = S.reg.toUpperCase();
+        if (typeof S.gate_d === "string" && S.gate_d.length <= 6) stc.gate_d = S.gate_d.replace(/[^A-Za-z0-9 ]/g, "");
+      }
+      if (rec && rec.num === num) { if (Object.keys(stc).length) { rec.st = { ...(rec.st || {}), ...stc }; await st.put("inb:" + k, rec); } return J({ ok: true }); }
+      if (body.stOnly) return J({ ok: true });
       const was = rec ? (rec.num && rec.num !== num ? rec.num : rec.was && rec.was !== num ? rec.was : "") : "";
-      await st.put("inb:" + k, { num, by: id, name: String(u.name || "").slice(0, 24), at: now, ...(was ? { was } : {}) });
+      await st.put("inb:" + k, { num, by: id, name: String(u.name || "").slice(0, 24), at: now, ...(was ? { was } : {}), ...(Object.keys(stc).length ? { st: stc } : {}) });
       return J({ ok: true });
     }
-    return J(rec ? { ok: true, num: rec.num, name: rec.name || "", mine: rec.by === id, was: rec.was || "", at: rec.at } : { ok: true, num: "" });
+    return J(rec ? { ok: true, num: rec.num, name: rec.name || "", mine: rec.by === id, was: rec.was || "", at: rec.at, st: rec.st || null } : { ok: true, num: "" });
   }
   if (p === "/live" && req.method === "POST") {
     let reg = String(body.reg || "").toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 8), tail = null;
