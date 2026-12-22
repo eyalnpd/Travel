@@ -242,6 +242,20 @@ export async function handle(req, env, st) {
     if (!v || now - v.at > 900000) return J({ error: "stale", message: "No fresh FAA data" }, 503);
     return new Response(v.body, { headers: { ...H, "content-type": "application/json", "cache-control": "no-store", "x-updated": String(v.at) } });
   }
+  if (p === "/feedtest") {
+    const T = async (name, u, f) => { const t0 = Date.now(); try { const r = await fetch(u, { headers: { "User-Agent": "travel-status-relay", Accept: "application/json" } }); const tx = await r.text(); let j = null; try { j = JSON.parse(tx); } catch (e) {} return { name, status: r.status, ms: Date.now() - t0, info: j ? f(j) : tx.slice(0, 80) }; } catch (e) { return { name, err: String(e).slice(0, 80), ms: Date.now() - t0 }; } };
+    const ac = (j) => { const a = j.ac || j.aircraft || []; return { total: a.length, ground: a.filter((x) => x.alt_baro === "ground").length, reg: (a.find((x) => x.r) || {}).r || "", hex: (a[0] || {}).hex || "" }; };
+    const out = [];
+    for (const [ap, la, lo] of [["RDU", 35.8776, -78.7875], ["EWR", 40.6925, -74.1687], ["DEN", 39.8617, -104.6731]]) {
+      out.push(await T("adsb.lol " + ap, "https://api.adsb.lol/v2/point/" + la + "/" + lo + "/6", ac));
+      out.push(await T("adsb.fi " + ap, "https://opendata.adsb.fi/api/v3/lat/" + la + "/lon/" + lo + "/dist/6", ac));
+      out.push(await T("airplanes.live " + ap, "https://api.airplanes.live/v2/point/" + la + "/" + lo + "/6", ac));
+    }
+    const reg = (out.find((x) => x.info && x.info.reg) || { info: {} }).info.reg;
+    if (reg) { out.push(await T("adsb.lol reg", "https://api.adsb.lol/v2/reg/" + reg, ac)); out.push(await T("adsb.fi reg", "https://opendata.adsb.fi/api/v2/registration/" + reg, ac)); }
+    out.push(await T("opensky RDU", "https://opensky-network.org/api/states/all?lamin=35.82&lomin=-78.86&lamax=35.93&lomax=-78.72", (j) => ({ total: (j.states || []).length, ground: (j.states || []).filter((x) => x[8]).length })));
+    return J(out);
+  }
   if (p === "/push/key") return J({ ok: true, key: (await vapid(st)).pub });
   if (p === "/push/next") {
     const h = (url.searchParams.get("e") || "").toLowerCase();
