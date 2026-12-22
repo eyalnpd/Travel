@@ -149,7 +149,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v1.09.4 · Dec 22, 2026';
+const VERSION='beta v1.09.5 · Dec 22, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -891,6 +891,7 @@ function riskOf(x,l,cmap){const f=[],add=(lv,t)=>f.push({lv,t});const k=fkey(x);
   else if(lv===3&&cn&&cn.cur<30)act='open Backup flights and move the next flight while seats remain.';
   else if(lv===3)act='open Backup flights now and pick an alternative before others do.';
   else if(lv===2)act='look at Backup flights now, so you know your options if this gets worse.';
+  if(l.out_a&&!l.cancelled&&lv>1&&!(cn&&!cn.done&&cn.cur<45))act='already in the air, nothing to do. It may delay the landing.';
   return {lv,txt:f.sort((a,b)=>b.lv-a.lv).slice(0,3).map(q=>q.t).join('; '),act}}
 function riskBox(x,l,cmap){const r=riskOf(x,l,cmap);if(!r)return '';const col=['','#4ade80','#fbbf24','#ff6b6b'][r.lv],nm=['','Low','Medium','High'][r.lv];
   if(r.lv===1)return `<div class="inb" style="margin-top:8px"><b style="color:${col}">Risk: Low</b> \u00b7 no issues seen for this flight</div>`;
