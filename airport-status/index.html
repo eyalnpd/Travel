@@ -148,7 +148,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v1.05.1 · Dec 21, 2026';
+const VERSION='beta v1.05.2 · Dec 21, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -539,7 +539,7 @@ function inbWait(g){const now=Date.now(),out=Date.parse(g.out_e||g.out_s),inn=Da
   if(g.out_a)return !inn?10:now<inn-15*6e4?15:3;
   if(!out)return 10;return now<out-5*6e4?Math.min(30,Math.max(5,Math.round((out-now)/6e4))):5}
 // the inbound plane is done once it has landed at our departure airport, or its arrival time is well past with no report
-const inbDone=g=>{if(!g)return false;if(g.in_a)return true;const t=Date.parse(g.in_e||g.in_s);return !!t&&Date.now()>t+30*6e4};
+const inbDone=g=>{if(!g)return false;if(g.in_a)return true;const t=Date.parse(g.in_e||g.in_s);return !!t&&Date.now()>t+(g.out_a||g.sigAir?30:360)*6e4};
 async function refreshInbound(x,l){const g=l.guess;if(!g||!g.ident||inbDone(g)||l.out_a||l.cancelled)return;
   if(g.liveAt&&Date.now()-Date.parse(g.liveAt)<inbWait(g)*6e4)return;
   try{const data=await adb(`/flights/number/${g.ident}/${g.qdate||x.date}`,{dateLocalRole:'Both'});
@@ -549,13 +549,15 @@ async function refreshInbound(x,l){const g=l.guess;if(!g||!g.ident||inbDone(g)||
     const norm=t=>String(t||'').toLowerCase().replace(/[^a-z0-9]/g,'');if(l.reg&&g.reg)g.sure=norm(l.reg)===norm(g.reg)}catch(e){}}
 const inbDue=g=>{if(!g||!g.ident||inbDone(g))return 0;const now=Date.now(),out=Date.parse(g.out_e||g.out_s),inn=Date.parse(g.in_e||g.in_s);
   if(!g.out_a)return out&&now>=out+5*6e4?15:0;return inn&&now>=inn-15*6e4?5:0};
+// the free feed cannot be read by a web page directly, so ask through the relay
+const sigGet=async q=>{if(relayOn()&&(ocode||uid))return await rcall('/sig?p='+encodeURIComponent(q));const r=await fetch('https://api.adsb.lol/v2/'+q);if(!r.ok)throw new Error('feed');return await r.json()};
 async function inbSig(l,g){const O=APLL[l.from]||l.fll;if(!g||!O)return false;const now=Date.now(),out=Date.parse(g.out_e||g.out_s),F=APLL[g.from];
   let reg=String(g.reg||'').replace(/[^A-Za-z0-9]/g,'').toUpperCase();
   if(!reg){const ics=icsOf(l);if(!ics||!out||now<out-20*6e4||(g.csAt&&now-g.csAt<2*6e4))return false;g.csAt=now;
     try{const m=/^([A-Z]{3})0*(\d{1,4})$/.exec(ics);if(!m)return false;const re=new RegExp('^'+m[1]+'0*'+m[2]+'[A-Z]?$');let a=null;
       // the flight may fly as its number plus a letter ("UAL453T"): exact callsign first, then the traffic around both airports
-      for(const u of ['https://api.adsb.lol/v2/callsign/'+ics].concat(F?['https://api.adsb.lol/v2/point/'+F[0]+'/'+F[1]+'/60']:[],['https://api.adsb.lol/v2/point/'+O[0]+'/'+O[1]+'/150'])){
-        try{const r=await fetch(u);if(!r.ok)continue;const j=await r.json();
+      for(const u of ['callsign/'+ics].concat(F?['point/'+(+F[0]).toFixed(4)+'/'+(+F[1]).toFixed(4)+'/60']:[],['point/'+(+O[0]).toFixed(4)+'/'+(+O[1]).toFixed(4)+'/150'])){
+        try{const j=await sigGet(u);
           a=(j.ac||[]).find(a=>a&&a.r&&a.lat!=null&&re.test(String(a.flight||'').trim())&&(a.alt_baro!=='ground'||!F||miles([a.lat,a.lon],F)<25||miles([a.lat,a.lon],O)<8));if(a)break}catch(e){}}
       if(!a)return false;
       g.reg=String(a.r).toUpperCase();reg=g.reg.replace(/[^A-Za-z0-9]/g,'');acc[reg]={at:now,a}}catch(e){return false}}
@@ -563,6 +565,7 @@ async function inbSig(l,g){const O=APLL[l.from]||l.fll;if(!g||!O)return false;co
   const a=c.a,gnd=a.alt_baro==='ground',d=miles([a.lat,a.lon],O),up=!!(g.out_a||g.sigAir);
   if(!gnd){if(!up&&out&&now>out-30*6e4)g.sigAir=true;if(!(g.out_a||g.sigAir))return false;g.sigAirAt=now;if(a.gs>120)g.in_e=new Date(now+(d/(a.gs*1.15)*60+6)*6e4).toISOString();return true}
   if(up&&d<6){if(g.sigAirAt&&now-g.sigAirAt<6*6e4){g.in_a=new Date(now).toISOString();return true}g.liveAt=null;return false}
+  if(d<6&&out&&now>out+30*6e4){g.in_a=new Date(now).toISOString();return true}
   return !up&&!!F&&miles([a.lat,a.lon],F)<6}
 async function inbAuto(){if(FOL||document.hidden||!live()||busy)return;let ch=false;for(const x of saved){const L=legsOf(x),l=L&&L[0],g=l&&l.guess;if(!g||!(g.typed||g.sure)||l.out_a||l.cancelled||g.in_a)continue;
     try{const b4=JSON.stringify([g.reg,g.sigAir,g.in_e,g.in_a]);const sg=await inbSig(l,g);if(JSON.stringify([g.reg,g.sigAir,g.in_e,g.in_a])!==b4)ch=true;if(sg)continue}catch(e){}
@@ -573,6 +576,7 @@ const typedOff=l=>{const g=l.guess,n=t=>String(t||'').toLowerCase().replace(/[^a
 // ---- live position of the plane (free ADS-B feeds, no key)
 const acc={},acp={};
 function acLoad(reg,hex){reg=reg.replace(/[^A-Za-z0-9]/g,'').toUpperCase();if(!reg||acp[reg])return;const c=acc[reg];if(c&&Date.now()-c.at<2*6e4)return;acp[reg]=1;
+  if(relayOn()&&(ocode||uid)){rcall('/sig?p='+encodeURIComponent('reg/'+reg)).then(j=>{acc[reg]={at:Date.now(),a:(j.ac||[])[0]||null};delete acp[reg];fl();showRes()}).catch(()=>{acc[reg]={at:Date.now(),err:1};delete acp[reg]});return}
   const urls=[`https://api.adsb.lol/v2/reg/${reg}`,`https://api.airplanes.live/v2/reg/${reg}`,`https://opendata.adsb.fi/api/v2/registration/${reg}`];
   (async()=>{let out={at:Date.now(),err:1};for(const u of urls){try{const r=await fetch(u);if(!r.ok)continue;const j=await r.json();const a=(j.ac||j.aircraft||[])[0];out={at:Date.now(),a:a||null};break}catch(e){}}
     if(out.err&&hex){try{const r=await fetch('https://opensky-network.org/api/states/all?icao24='+String(hex).toLowerCase());if(r.ok){const j=await r.json(),v=(j.states||[])[0];

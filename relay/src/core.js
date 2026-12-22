@@ -326,7 +326,7 @@ async function runTails(st, now) {
   let n = 0;
   for (const [k, w] of all) {
     if (now > w.dep) { await st.delete(k); continue; }
-    if (now < w.idep - 20 * 60000 || (w.at && now - w.at < 3 * 60000)) continue;
+    if ((now < w.idep - 20 * 60000 && now < w.dep - 90 * 60000) || (w.at && now - w.at < 3 * 60000)) continue;
     if (n++ >= 10) break;
     w.at = now;
     let reg = "";
@@ -334,6 +334,10 @@ async function runTails(st, now) {
       const near = (a, la, lo, d) => la != null && km(a.lat, a.lon, la, lo) < d;
       const a = (await findCs(w.ics, [[w.ilat, w.ilon, 60], [w.O.lat, w.O.lon, 150]])).find((a) => a.alt_baro !== "ground" || w.ilat == null || near(a, w.ilat, w.ilon, 40) || near(a, w.O.lat, w.O.lon, 12));
       if (a) reg = String(a.r).toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 8);
+      if (!reg && w.cs && now > w.dep - 90 * 60000) {
+        const b = (await findCs(w.cs, [[w.O.lat, w.O.lon, 25]])).find((a) => near(a, w.O.lat, w.O.lon, 40));
+        if (b) reg = String(b.r).toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 8);
+      }
     }
     if (reg.length < 3) { await st.put(k, w); continue; }
     const lk = "lv:" + reg + ":" + w.O.c + w.D.c;
@@ -352,6 +356,10 @@ async function runLive(st, now) {
   for (const [k, rec] of all) {
     if (now > rec.exp) { await st.delete(k); continue; }
     if (!liveDue(rec, now)) continue;
+    {
+      const L = rec.last, fast = (now > rec.dep - 45 * 60000 && !rec.ev.off) || (rec.ev.off && !rec.ev.land && !rec.ev.div && L && !L.g && km(L.lat, L.lon, rec.D.lat, rec.D.lon) < 250) || (rec.ev.land && !rec.ev.gate) || (rec.ev.in_land && !rec.ev.in_park) || (!rec.ev.off && L && !L.g);
+      if (!fast && rec.polled && now - rec.polled < 170000) continue;
+    }
     if (n++ >= 15) break;
     try { if (await liveSwap(st, k, rec, now)) continue; } catch (e) {}
     const fresh = await livePoll(st, rec, now);
@@ -370,13 +378,14 @@ async function runLive(st, now) {
   }
 }
 
+const SIG = new Map();
 export async function handle(req, env, st) {
   const H = cors(req);
   const J = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...H, "content-type": "application/json", "cache-control": "no-store" } });
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 21, liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 22, liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
   if (p === "/cron") {
     if (!env.OWNER_CODE || req.headers.get("x-internal") !== env.OWNER_CODE) return J({ error: "notfound" }, 404);
     await faaPull(st, "events");
@@ -494,6 +503,22 @@ export async function handle(req, env, st) {
     return J({ ok: true, code: (u.pushLast || {}).code || 0, why: (u.pushLast || {}).why || "", phones: (u.push || []).length });
   }
   // an inbound flight number someone typed for a flight and day: shared with everyone tracking that flight
+  if (p === "/sig") {
+    const q = String(url.searchParams.get("p") || "");
+    if (!/^(reg\/[A-Z0-9-]{3,8}|callsign\/[A-Z]{3}\d{1,4}[A-Z]?|point\/-?\d{1,3}(\.\d{1,5})?\/-?\d{1,3}(\.\d{1,5})?\/\d{1,3})$/.test(q)) return J({ error: "path", message: "Unknown lookup" }, 400);
+    const hit = SIG.get(q);
+    if (hit && now - hit.at < 45000) return J(hit.v);
+    let v = { ac: [] };
+    try {
+      const r = await fetch("https://api.adsb.lol/v2/" + q, { headers: { "User-Agent": "travel-status-relay", Accept: "application/json" } });
+      if (!r.ok) return J({ error: "feed", message: "Feed " + r.status }, 502);
+      const j = await r.json();
+      v = { ac: (j.ac || []).slice(0, 400).map((a) => ({ r: a.r, flight: a.flight, lat: a.lat, lon: a.lon, alt_baro: a.alt_baro, gs: a.gs, t: a.t, seen_pos: a.seen_pos })) };
+    } catch (e) { return J({ error: "feed", message: "Feed unreachable" }, 502); }
+    if (SIG.size > 200) SIG.clear();
+    SIG.set(q, { at: now, v });
+    return J(v);
+  }
   if (p === "/inb") {
     const k = String(req.method === "POST" ? body.k : url.searchParams.get("k") || "");
     if (!/^[A-Z0-9]{2,3}\d{1,4}_\d{4}-\d\d-\d\d$/.test(k)) return J({ error: "path", message: "Unknown flight" }, 400);
