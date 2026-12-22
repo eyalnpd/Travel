@@ -148,7 +148,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v1.04.0 · Dec 21, 2026';
+const VERSION='beta v1.04.1 · Dec 21, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -615,10 +615,12 @@ const lreg=l=>l&&(l.regSig||l.reg||(l.guess&&l.guess.typed&&l.guess.reg))||'';
 // the inbound plane already at the gate: nothing to watch until 2 hours before departure. Still on its way: watch from 5 hours out.
 const liveFrom=l=>{const g=(l.chain&&l.chain[0])||l.guess;return g&&(g.in_a||inbDone(g))?2:5};
 // register the plane with the relay as soon as its tail number is known (up to 36 h ahead), so the relay starts watching by itself
-const liveReg=l=>!!(l&&lreg(l)&&!l.cancelled&&l.from&&l.to&&Date.now()>Date.parse(l.out_e||l.out_s)-36*36e5&&!(l.in_a&&Date.now()>Date.parse(l.in_a)+40*6e4));
+// no tail number yet but the inbound flight is known: the relay can find the tail from that flight's signal
+const icsOf=l=>{const g=l&&l.guess;if(!g||!g.typed||!g.ident)return '';const a=AIR.find(q=>q[0]===String(g.ident).slice(0,2));return a?a[2]+String(g.ident).slice(2).replace(/\D/g,''):''};
+const liveReg=l=>!!(l&&(lreg(l)||icsOf(l))&&!l.cancelled&&l.from&&l.to&&Date.now()>Date.parse(l.out_e||l.out_s)-36*36e5&&!(l.in_a&&Date.now()>Date.parse(l.in_a)+40*6e4));
 const liveOn=l=>!!(l&&lreg(l)&&!l.cancelled&&l.from&&l.to&&Date.now()>Date.parse(l.out_e||l.out_s)-liveFrom(l)*36e5&&!(l.in_a&&Date.now()>Date.parse(l.in_a)+40*6e4));
 async function liveLoad(){if(FOL||!(ocode||uid)||blocked)return;let ch=false;for(const x of saved){const L=legsOf(x),l=L&&L[0];if(!liveReg(l))continue;const a=APLL[l.from],b=APLL[l.to];if(!a||!b)continue;
-    try{const j=await rcall('/live',{reg:lreg(l),o:l.from,d:l.to,olat:a[0],olon:a[1],dlat:b[0],dlon:b[1],ooff:OFF[l.from]||0,doff:OFF[l.to]||0,dep:Date.parse(l.out_s),arr:Date.parse(l.in_s),nm:x.c+' '+x.n,from:liveFrom(l),cs:(()=>{const a=AIR.find(q=>q[0]===x.c);return a?a[2]+x.n:''})()});LVD[fkey(x)]=j;ch=true;
+    try{const g0=l.guess,ia=g0&&APLL[g0.from];const j=await rcall('/live',{reg:lreg(l),...(lreg(l)?{}:{ics:icsOf(l),idep:Date.parse(g0.out_e||g0.out_s)||0,...(ia?{ilat:ia[0],ilon:ia[1]}:{})}),o:l.from,d:l.to,olat:a[0],olon:a[1],dlat:b[0],dlon:b[1],ooff:OFF[l.from]||0,doff:OFF[l.to]||0,dep:Date.parse(l.out_s),arr:Date.parse(l.in_s),nm:x.c+' '+x.n,from:liveFrom(l),cs:(()=>{const a=AIR.find(q=>q[0]===x.c);return a?a[2]+x.n:''})()});if(j.tail&&g0&&g0.typed&&!g0.reg){g0.reg=j.tail;sv('fcache',fdata.flights);ch=true}if(j.pending)continue;LVD[fkey(x)]=j;ch=true;
       if(j.swap&&j.swap.reg&&l.regSig!==j.swap.reg){const g=l.guess;l.swap=g&&g.ident?{was:g.ident,wasFrom:g.from||'',sig:j.swap.reg}:{was:'tail '+j.swap.was,wasFrom:'',sig:j.swap.reg};l.regSig=j.swap.reg;if(g&&g.typed){l.guess=null;l.guessAt=null}sv('fcache',fdata.flights)}}catch(e){}}
   if(ch)fl()}
 

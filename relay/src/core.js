@@ -311,7 +311,36 @@ async function liveSwap(st, k, rec, now) {
   }
   return k2;
 }
+// The inbound flight is known but its tail number is not: once that flight is under way, ask the feed which aircraft
+// is broadcasting its callsign, then start following that aircraft for the trip flight.
+async function runTails(st, now) {
+  const all = await st.list({ prefix: "tw:" });
+  let n = 0;
+  for (const [k, w] of all) {
+    if (now > w.dep) { await st.delete(k); continue; }
+    if (now < w.idep - 20 * 60000 || (w.at && now - w.at < 3 * 60000)) continue;
+    if (n++ >= 10) break;
+    w.at = now;
+    let reg = "";
+    try {
+      const r = await fetch("https://api.adsb.lol/v2/callsign/" + w.ics, { headers: { "User-Agent": "travel-status-relay", Accept: "application/json" } });
+      if (r.ok) {
+        const a = ((await r.json()).ac || []).find((a) => a && a.r && a.lat != null && String(a.flight || "").trim() === w.ics && (a.alt_baro !== "ground" || w.ilat == null || km(a.lat, a.lon, w.ilat, w.ilon) < 40));
+        if (a) reg = String(a.r).toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 8);
+      }
+    } catch (e) {}
+    if (reg.length < 3) { await st.put(k, w); continue; }
+    const lk = "lv:" + reg + ":" + w.O.c + w.D.c;
+    let rec = await st.get(lk);
+    if (!rec || Math.abs(rec.dep - w.dep) > 6 * 3600000) rec = { reg, O: w.O, D: w.D, dep: w.dep, arr: w.arr, nm: w.nm, subs: {}, ev: {}, st: {}, last: null };
+    Object.assign(rec.subs, w.subs); rec.fromH = 5; if (w.cs) rec.cs = w.cs; rec.exp = Math.max(rec.arr, now) + 4 * 3600000;
+    await st.put(lk, rec);
+    await st.put("twr:" + k.slice(3), { reg, at: now, dep: w.dep });
+    await st.delete(k);
+  }
+}
 async function runLive(st, now) {
+  try { await runTails(st, now); } catch (e) {}
   const all = await st.list({ prefix: "lv:" });
   let n = 0;
   for (const [k, rec] of all) {
@@ -341,7 +370,7 @@ export async function handle(req, env, st) {
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 19, liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 20, liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
   if (p === "/cron") {
     if (!env.OWNER_CODE || req.headers.get("x-internal") !== env.OWNER_CODE) return J({ error: "notfound" }, 404);
     await faaPull(st, "events");
@@ -475,11 +504,27 @@ export async function handle(req, env, st) {
     return J(rec ? { ok: true, num: rec.num, name: rec.name || "", mine: rec.by === id, was: rec.was || "", at: rec.at } : { ok: true, num: "" });
   }
   if (p === "/live" && req.method === "POST") {
-    const reg = String(body.reg || "").toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 8);
+    let reg = String(body.reg || "").toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 8), tail = null;
     const num = (v) => (Number.isFinite(+v) ? +v : null);
     const ap = (c, la, lo, off) => ({ c: String(c || "").slice(0, 3), lat: num(la), lon: num(lo), off: num(off) || 0 });
     const O = ap(body.o, body.olat, body.olon, body.ooff), D = ap(body.d, body.dlat, body.dlon, body.doff), dep = num(body.dep), arr = num(body.arr);
-    if (reg.length < 3 || O.lat == null || O.lon == null || D.lat == null || D.lon == null || !dep) return J({ error: "live", message: "Not enough to follow this plane" }, 400);
+    if (O.lat == null || O.lon == null || D.lat == null || D.lon == null || !dep) return J({ error: "live", message: "Not enough to follow this plane" }, 400);
+    if (reg.length < 3) {
+      // no tail number yet: the app names the inbound flight instead
+      const ics = String(body.ics || "").toUpperCase(), cs0 = String(body.cs || "").toUpperCase(), nm0 = String(body.nm || "").slice(0, 10);
+      if (!/^[A-Z]{3}\d{1,4}$/.test(ics)) return J({ error: "live", message: "Not enough to follow this plane" }, 400);
+      const wk = nm0.replace(/[^A-Z0-9]/gi, "") + ":" + O.c + D.c + ":" + ics;
+      const done = await st.get("twr:" + wk);
+      if (done && Math.abs(done.dep - dep) < 6 * 3600000) { reg = done.reg; tail = done.reg; }
+      else {
+        const w = (await st.get("tw:" + wk)) || { subs: {} };
+        Object.assign(w, { ics, O, D, dep, arr: arr || dep + 3 * 3600000, nm: nm0, idep: num(body.idep) || now, ilat: num(body.ilat), ilon: num(body.ilon) });
+        if (/^[A-Z]{3}\d{1,4}$/.test(cs0)) w.cs = cs0;
+        if (Object.keys(w.subs).length < 20) w.subs[id] = 1;
+        await st.put("tw:" + wk, w);
+        return J({ ok: true, pending: true, ev: {}, last: null, miss: 0, now });
+      }
+    }
     let k = "lv:" + reg + ":" + O.c + D.c, swap = null;
     { const sp = await st.get("lvs:" + k.slice(3)); if (sp && Math.abs(sp.dep - dep) < 6 * 3600000) { swap = { reg: sp.reg, was: sp.was }; k = "lv:" + sp.reg + ":" + O.c + D.c; } else if (sp && now > sp.exp) await st.delete("lvs:" + k.slice(3)); }
     let rec = await st.get(k);
@@ -491,7 +536,7 @@ export async function handle(req, env, st) {
     if (!rec.subs[id]) { if (Object.keys(rec.subs).length < 20) rec.subs[id] = 1; }
     if (liveDue(rec, now) && !(rec.polled && now - rec.polled < 45000)) await livePoll(st, rec, now);
     await st.put(k, rec);
-    return J({ ok: true, reg: rec.reg, swap, ev: rec.ev, last: rec.last, miss: rec.miss || 0, feedErr: rec.feedErr === undefined ? null : rec.feedErr, now });
+    return J({ ok: true, reg: rec.reg, swap, tail, ev: rec.ev, last: rec.last, miss: rec.miss || 0, feedErr: rec.feedErr === undefined ? null : rec.feedErr, now });
   }
   if (p === "/trip") {
     if (req.method === "GET") return J({ ok: true, watch: [], ...((await st.get("t:" + id)) || { flights: [], trip: null, ts: 0 }) });
