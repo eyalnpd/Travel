@@ -287,16 +287,24 @@ const liveDue = (rec, now) => {
 };
 // Near departure the aircraft that will really fly the flight broadcasts the flight's callsign.
 // If that is a different tail than the one we follow, the airline swapped planes: follow the new one and tell people.
+// Airlines often fly a flight under its number plus a letter ("UAL453T"), so an exact callsign lookup misses it.
+// Ask for the exact callsign first, then look at the traffic around the given airports and match number + optional letter.
+async function findCs(cs, pts) {
+  const m = /^([A-Z]{3})0*(\d{1,4})$/.exec(cs || "");
+  if (!m) return [];
+  const re = new RegExp("^" + m[1] + "0*" + m[2] + "[A-Z]?$"), H = { headers: { "User-Agent": "travel-status-relay", Accept: "application/json" } };
+  const pick = (j) => (j.ac || []).filter((a) => a && a.r && a.lat != null && a.lon != null && re.test(String(a.flight || "").trim()));
+  const urls = ["https://api.adsb.lol/v2/callsign/" + cs].concat((pts || []).filter((q) => q && q[0] != null && q[1] != null).map((q) => "https://api.adsb.lol/v2/point/" + q[0] + "/" + q[1] + "/" + q[2]));
+  for (const u of urls) {
+    try { const r = await fetch(u, H); if (!r.ok) continue; const got = pick(await r.json()); if (got.length) return got; } catch (e) {}
+  }
+  return [];
+}
 async function liveSwap(st, k, rec, now) {
   if (!rec.cs || rec.csOk || rec.ev.off || now < rec.dep - 90 * 60000 || now > rec.dep + 180 * 60000) return null;
   if (rec.csAt && now - rec.csAt < 3 * 60000) return null;
   rec.csAt = now;
-  let list = [];
-  try {
-    const r = await fetch("https://api.adsb.lol/v2/callsign/" + rec.cs, { headers: { "User-Agent": "travel-status-relay", Accept: "application/json" } });
-    if (!r.ok) return null;
-    list = ((await r.json()).ac || []).filter((a) => a && a.r && a.lat != null && a.lon != null && String(a.flight || "").trim() === rec.cs && km(a.lat, a.lon, rec.O.lat, rec.O.lon) < 40);
-  } catch (e) { return null; }
+  const list = (await findCs(rec.cs, [[rec.O.lat, rec.O.lon, 25]])).filter((a) => km(a.lat, a.lon, rec.O.lat, rec.O.lon) < 40);
   if (!list.length) return null;
   const nr = String(list[0].r).toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 8);
   if (nr === rec.reg) { rec.csOk = true; return null; }
@@ -322,13 +330,11 @@ async function runTails(st, now) {
     if (n++ >= 10) break;
     w.at = now;
     let reg = "";
-    try {
-      const r = await fetch("https://api.adsb.lol/v2/callsign/" + w.ics, { headers: { "User-Agent": "travel-status-relay", Accept: "application/json" } });
-      if (r.ok) {
-        const a = ((await r.json()).ac || []).find((a) => a && a.r && a.lat != null && String(a.flight || "").trim() === w.ics && (a.alt_baro !== "ground" || w.ilat == null || km(a.lat, a.lon, w.ilat, w.ilon) < 40));
-        if (a) reg = String(a.r).toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 8);
-      }
-    } catch (e) {}
+    {
+      const near = (a, la, lo, d) => la != null && km(a.lat, a.lon, la, lo) < d;
+      const a = (await findCs(w.ics, [[w.ilat, w.ilon, 60], [w.O.lat, w.O.lon, 150]])).find((a) => a.alt_baro !== "ground" || w.ilat == null || near(a, w.ilat, w.ilon, 40) || near(a, w.O.lat, w.O.lon, 12));
+      if (a) reg = String(a.r).toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 8);
+    }
     if (reg.length < 3) { await st.put(k, w); continue; }
     const lk = "lv:" + reg + ":" + w.O.c + w.D.c;
     let rec = await st.get(lk);
@@ -370,7 +376,7 @@ export async function handle(req, env, st) {
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 20, liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 21, liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
   if (p === "/cron") {
     if (!env.OWNER_CODE || req.headers.get("x-internal") !== env.OWNER_CODE) return J({ error: "notfound" }, 404);
     await faaPull(st, "events");

@@ -148,7 +148,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v1.05.0 · Dec 21, 2026';
+const VERSION='beta v1.05.1 · Dec 21, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -552,8 +552,12 @@ const inbDue=g=>{if(!g||!g.ident||inbDone(g))return 0;const now=Date.now(),out=D
 async function inbSig(l,g){const O=APLL[l.from]||l.fll;if(!g||!O)return false;const now=Date.now(),out=Date.parse(g.out_e||g.out_s),F=APLL[g.from];
   let reg=String(g.reg||'').replace(/[^A-Za-z0-9]/g,'').toUpperCase();
   if(!reg){const ics=icsOf(l);if(!ics||!out||now<out-20*6e4||(g.csAt&&now-g.csAt<2*6e4))return false;g.csAt=now;
-    try{const r=await fetch('https://api.adsb.lol/v2/callsign/'+ics);if(!r.ok)return false;const j=await r.json();
-      const a=(j.ac||[]).find(a=>a&&a.r&&a.lat!=null&&String(a.flight||'').trim()===ics&&(a.alt_baro!=='ground'||!F||miles([a.lat,a.lon],F)<25));if(!a)return false;
+    try{const m=/^([A-Z]{3})0*(\d{1,4})$/.exec(ics);if(!m)return false;const re=new RegExp('^'+m[1]+'0*'+m[2]+'[A-Z]?$');let a=null;
+      // the flight may fly as its number plus a letter ("UAL453T"): exact callsign first, then the traffic around both airports
+      for(const u of ['https://api.adsb.lol/v2/callsign/'+ics].concat(F?['https://api.adsb.lol/v2/point/'+F[0]+'/'+F[1]+'/60']:[],['https://api.adsb.lol/v2/point/'+O[0]+'/'+O[1]+'/150'])){
+        try{const r=await fetch(u);if(!r.ok)continue;const j=await r.json();
+          a=(j.ac||[]).find(a=>a&&a.r&&a.lat!=null&&re.test(String(a.flight||'').trim())&&(a.alt_baro!=='ground'||!F||miles([a.lat,a.lon],F)<25||miles([a.lat,a.lon],O)<8));if(a)break}catch(e){}}
+      if(!a)return false;
       g.reg=String(a.r).toUpperCase();reg=g.reg.replace(/[^A-Za-z0-9]/g,'');acc[reg]={at:now,a}}catch(e){return false}}
   const c=acc[reg];if(!c||now-c.at>2*6e4)acLoad(reg,g.hex);if(!c||!c.a||c.a.lat==null||now-c.at>4*6e4)return false;
   const a=c.a,gnd=a.alt_baro==='ground',d=miles([a.lat,a.lon],O),up=!!(g.out_a||g.sigAir);
