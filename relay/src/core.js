@@ -373,7 +373,39 @@ async function runTails(st, now) {
     await st.delete(k);
   }
 }
+// ---- tail numbers people watch (free signal only). Checked every 5 min while flying, every 10 min otherwise,
+// because the feed has a daily limit. A watch ends by itself after 7 days unless the app renews it.
+async function runWatch(st, now) {
+  const all = await st.list({ prefix: "tl:" });
+  let n = 0;
+  for (const [k, r] of all) {
+    if (!Object.keys(r.subs || {}).length || now > (r.exp || 0)) { await st.delete(k); continue; }
+    if (r.at && now - r.at < (r.air ? 5 : 10) * 60000 - 20000) continue;
+    if (n++ >= 6) break;
+    r.at = now;
+    const s = await planeNow(r.reg), heard = s && s.err === undefined;
+    let msg = null;
+    if (heard) {
+      const up = !s.g && s.alt > 300 && s.gs > 50;
+      if (up && r.air === false) msg = [r.reg + " is in the air", (s.alt || 0).toLocaleString("en-US") + " ft, " + Math.round(s.gs * 1.15) + " mph"];
+      else if (!up && s.g && r.air === true) msg = [r.reg + " landed", "On the ground now"];
+      if (r.air === undefined || up || s.g) r.air = up;
+      r.last = { t: now, g: s.g, alt: s.alt, gs: s.gs, lat: s.lat, lon: s.lon }; r.miss = 0;
+    } else if (s === null) {
+      r.miss = (r.miss || 0) + 1;
+      // was flying, now silent twice in a row after being low: most likely landed out of coverage
+      if (r.air === true && r.miss >= 2) { if (r.last && r.last.alt < 4000) msg = [r.reg + " is no longer heard", "Last heard low, at " + (r.last.alt || 0).toLocaleString("en-US") + " ft. It has probably landed."]; r.air = false; }
+      else if (r.air === undefined) r.air = false;
+    }
+    await st.put(k, r);
+    if (msg) for (const uid of Object.keys(r.subs)) {
+      const u = await st.get("u:" + uid);
+      if (u && !u.blocked && (u.push || []).length) { if (await notify(st, u, msg[0], msg[1], now)) await st.put("u:" + uid, u); }
+    }
+  }
+}
 async function runLive(st, now) {
+  try { await runWatch(st, now); } catch (e) {}
   try { await runTails(st, now); } catch (e) {}
   const all = await st.list({ prefix: "lv:" });
   let n = 0;
@@ -508,7 +540,7 @@ export async function handle(req, env, st) {
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 28, liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faKeySet: !!env.FA_KEY, fa: env.FA_KEY ? faPub((await st.get("fa")) || {}) : null, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 29, liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faKeySet: !!env.FA_KEY, fa: env.FA_KEY ? faPub((await st.get("fa")) || {}) : null, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
   if (p === "/cron") {
     if (!env.OWNER_CODE || req.headers.get("x-internal") !== env.OWNER_CODE) return J({ error: "notfound" }, 404);
     await faaPull(st, "events");
@@ -638,6 +670,15 @@ export async function handle(req, env, st) {
     if (!r) { r = { ident, o, date: m[3], dep, cp: {}, v: null, nm: m[1] + " " + m[2] }; await st.put("fac:" + k, r); }
     else if (Math.abs(r.dep - dep) > 60000 && Math.abs(r.dep - dep) < 12 * 3600000) { r.dep = dep; await st.put("fac:" + k, r); }
     return J({ ok: true, v: r.v && r.v.found ? r.v.flight : null, at: r.at || null });
+  }
+  if (p === "/tails") {
+    const mine = async () => { const out = []; for (const [k, r] of await st.list({ prefix: "tl:" })) if ((r.subs || {})[id]) out.push({ reg: r.reg, air: r.air === undefined ? null : !!r.air, last: r.last || null, at: r.at || null }); return out; };
+    if (req.method === "POST") {
+      const want = [...new Set((Array.isArray(body.tails) ? body.tails : []).map((t) => String(t || "").toUpperCase().replace(/[^A-Z0-9-]/g, "")).filter((t) => /^[A-Z0-9-]{3,8}$/.test(t)))].slice(0, 3);
+      for (const [k, r] of await st.list({ prefix: "tl:" })) if ((r.subs || {})[id] && !want.includes(r.reg)) { delete r.subs[id]; if (Object.keys(r.subs).length) await st.put(k, r); else await st.delete(k); }
+      for (const reg of want) { const r = (await st.get("tl:" + reg)) || { reg, subs: {} }; r.subs[id] = 1; r.exp = now + 7 * 86400000; await st.put("tl:" + reg, r); }
+    }
+    return J({ ok: true, tails: await mine() });
   }
   if (p === "/sig") {
     const q = String(url.searchParams.get("p") || "");
