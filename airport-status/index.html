@@ -150,7 +150,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v1.11.3 · Dec 22, 2026';
+const VERSION='beta v1.11.4 · Dec 22, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -564,9 +564,9 @@ const sigGet=async q=>{if(relayOn()&&(ocode||uid))return await rcall('/sig?p='+e
 // second source (FlightAware, through the relay): only fills what the first source left empty
 function faFill(l){const f=l&&l.fa;if(!f)return;if(!l.gate_o&&f.gate_o)l.gate_o=f.gate_o;if(!l.gate_d&&f.gate_d)l.gate_d=f.gate_d;if(!l.term_o&&f.term_o)l.term_o=f.term_o;if(!l.term_d&&f.term_d)l.term_d=f.term_d;if(!l.belt&&f.bag)l.belt=f.bag;if(!l.reg&&f.reg)l.reg=f.reg;if(f.out_a){const a=Date.parse(f.out_a),b=l.out_a?Date.parse(l.out_a):0;if(a&&(!b||Math.abs(a-b)>=3*6e4)){l.out_a=f.out_a;l.faOut=1;if(l.out_s)l.dep_delay=Math.round((a-Date.parse(l.out_s))/1000)}if(l.faOut&&f.in_e&&!l.in_a)l.in_e=f.in_e}if(f.in_a&&l.in_a&&Math.abs(Date.parse(f.in_a)-Date.parse(l.in_a))>=3*6e4)l.in_a=f.in_a}
 async function faLoad(){if(FOL||!relayOn()||!(ocode||uid))return;let ch=false;
-  for(const x of saved){const k=fkey(x),L=legsOf(x),l=L&&L[0];if(!l||l.cancelled||!l.out_s)continue;if(l.in_a||(l.out_a&&Date.now()-Date.parse(l.out_a)>12*3600e3)){faFill(l);continue}const a=AIR.find(q=>q[0]===x.c);if(!a)continue;   // keeps reading the relay's stored answer during the flight (costs nothing), so a changed arrival estimate reaches the card
+  for(const x of saved){const k=fkey(x),L=legsOf(x),l=L&&L[0];if(!l||l.cancelled||!l.out_s)continue;if((l.in_a&&((l.fa&&l.fa.in_a)||Date.now()-Date.parse(l.in_a)>3*3600e3))||(l.out_a&&Date.now()-Date.parse(l.out_a)>12*3600e3)){faFill(l);continue}const a=AIR.find(q=>q[0]===x.c);if(!a)continue;   // keeps reading the relay's stored answer during the flight (costs nothing), so a changed arrival estimate reaches the card
     {const dp=Date.parse(l.out_e||l.out_s),near=dp&&Date.now()>dp-5*6e4&&Date.now()<dp+60*6e4;if(l.faAt&&Date.now()-l.faAt<(near?2:10)*6e4)continue}l.faAt=Date.now();
-    try{const j=await rcall('/fa/reg',{k,ident:a[2]+x.n,o:l.from,dep:Date.parse(l.out_s)});if(j.v){const b4=JSON.stringify([l.gate_o,l.gate_d,l.belt,l.reg,l.in_e,l.fa&&l.fa.out_a,l.fa&&l.fa.off_e,l.fa&&l.fa.in_e]);l.fa=j.v;faFill(l);if(JSON.stringify([l.gate_o,l.gate_d,l.belt,l.reg,l.in_e,l.fa&&l.fa.out_a,l.fa&&l.fa.off_e,l.fa&&l.fa.in_e])!==b4)ch=true;
+    try{const j=await rcall('/fa/reg',{k,ident:a[2]+x.n,o:l.from,dep:Date.parse(l.out_s)});if(j.v){const B4a=l.fa&&l.fa.in_a,b4=JSON.stringify([l.gate_o,l.gate_d,l.belt,l.reg,l.in_e,l.fa&&l.fa.out_a,l.fa&&l.fa.off_e,l.fa&&l.fa.in_e]);l.fa=j.v;faFill(l);if(JSON.stringify([l.gate_o,l.gate_d,l.belt,l.reg,l.in_e,l.fa&&l.fa.out_a,l.fa&&l.fa.off_e,l.fa&&l.fa.in_e])+(l.fa&&l.fa.in_a||'')!==b4+(B4a||''))ch=true;
         // the inbound flight, named by the second source: add it by itself unless someone already typed one
         const ib=j.v.inbound,num=ib&&ib.ident&&String(ib.ident).slice(0,2)===x.c?String(ib.ident).slice(2).replace(/\D/g,''):'';
         if(num&&(!(l.guess&&l.guess.typed)||(l.guess.by==='auto'&&String(l.guess.ident).slice(2)!==num))&&!(l.chain&&l.chain[0])&&l.faInb!==num&&num!==l.inbSkip){l.faInb=num;await addInbound(k,num,'auto');l.inbErr='';ch=true}}}catch(e){}}
