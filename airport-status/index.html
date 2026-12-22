@@ -150,7 +150,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v1.11.8 · Dec 22, 2026';
+const VERSION='beta v1.11.9 · Dec 22, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -275,7 +275,10 @@ function segTitle(){
     const parts=codes.slice(0,4).map(c=>{const w=apLv(c),l=w?LV[w.kind]:1;if(l>lv)lv=l;return `<span style="color:${LC[l]}">${c}${w?(tl(w)?' '+tl(w):' !'):' \u2713'}</span>`});
     codes.slice(4).forEach(c=>{const w=apLv(c);if(w&&LV[w.kind]>lv)lv=LV[w.kind]});
     line=parts.join('<span style="color:#4a5a85"> \u203a </span>')+(codes.length>4?' +'+(codes.length-4):'')}
-  else{const aps=new Set();items.forEach(i=>{if(hidden.includes(i.code))return;if(LV[i.kind]>1||i.kind==='deice'){aps.add(i.code);lv=2}});const n=aps.size;line=n?n+' with delays':'all normal'}   // de-icing counts: it usually means delays
+  else{  // no trip: say what kind and how many, worst first, each in its own colour
+    const K=[['stop','ground stop','ground stops','#ff6b6b',4],['closure','closure','closures','#ff6b6b',4],['gdp','ground delay','ground delays','#fb923c',3],['delay','delay','delays','#fbbf24',2],['deice','de-icing','de-icing','#60a5fa',2]],P=[];
+    K.forEach(([k,one,many,col,l])=>{const n=new Set(items.filter(i=>i.kind===k&&!hidden.includes(i.code)).map(i=>i.code)).size;if(n){P.push(`<span style="color:${col}">${n} ${n===1?one:many}</span>`);if(l>lv)lv=l}});
+    line=P.length?P.slice(0,2).join('<span style="color:#4a5a85"> \u00b7 </span>')+(P.length>2?'<span style="color:#93a0c4"> +'+(P.length-2)+'</span>':''):'all normal'}
   $('segt').innerHTML='FAA<br><span style="font-size:11px;font-weight:600;color:'+LC[lv]+'">'+line+'</span>';$('segair').style.color=LC[lv];$('segdot').style.background=LC[lv]}
 function tripAp(){
   const o={},order=[];const add=(c,r,f)=>{c=(c||'').toUpperCase();if(!c)return;if(!o[c]){o[c]={code:c,roles:[],fl:[]};order.push(c)}if(!o[c].roles.includes(r))o[c].roles.push(r);if(!o[c].fl.includes(f))o[c].fl.push(f)};
@@ -301,13 +304,12 @@ function render(){
   else{p.textContent='Normal';p.style.background='#1f7a3a';p.style.color='#fff'}
   let h='';
   if(tab==='all'){
-    const a=vis.filter(i=>i.kind!=='closure'&&i.kind!=='deice'),c=vis.filter(i=>i.kind==='closure'),dz=vis.filter(i=>i.kind==='deice');
-    const ab=(x,y)=>x.code.localeCompare(y.code);a.sort(ab);c.sort(ab);dz.sort(ab);
+    const ab=(x,y)=>x.code.localeCompare(y.code);
     const mn=marks.filter(c=>!vis.some(i=>i.code===c)).map(c=>({code:c,kind:'ok',d:'Normal operations'}));
     if(mn.length)h+='<div class="lbl">Marked</div>'+mn.map(row).join('');
-    if(a.length)h+='<div class="lbl">Delays</div>'+a.map(row).join('');
-    if(dz.length)h+='<div class="lbl">Deicing</div>'+dz.map(row).join('');
-    if(c.length)h+='<div class="lbl">Closures</div>'+c.map(row).join('');
+    // one section per kind, worst first, each named for what it holds
+    [['stop','Ground stop'],['gdp','Ground delay'],['delay','Delays'],['deice','Deicing'],['closure','Closures']].forEach(([k,t])=>{const g=vis.filter(i=>i.kind===k).sort(ab);if(g.length)h+='<div class="lbl">'+t+'</div>'+g.map(row).join('')});
+    {const rest=vis.filter(i=>!['stop','gdp','delay','deice','closure','ok'].includes(i.kind)).sort(ab);if(rest.length)h+='<div class="lbl">Other</div>'+rest.map(row).join('')}
     if(!h)h=ok?'<div class="empty">All commercial airports normal</div>':'<div class="empty">Couldn\'t load FAA data. Tap Refresh.</div>';
   }else{h=vis.filter(i=>i.kind===tab).sort((x,y)=>x.code.localeCompare(y.code)).map(row).join('')||'<div class="empty">None right now</div>'}
   $('list').innerHTML=h;
