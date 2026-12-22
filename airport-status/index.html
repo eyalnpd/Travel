@@ -148,7 +148,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v1.06.2 · Dec 21, 2026';
+const VERSION='beta v1.06.3 · Dec 21, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -984,6 +984,7 @@ $('clr').onclick=()=>{const b=$('clr');if(!b.dataset.arm){b.dataset.arm='1';b.te
 $('ksave').onclick=()=>{const v=$('kin').value.replace(/\s+/g,''),b=$('ksave');if(!v){$('kst').textContent='Paste the key in the box first, then tap Save key.';$('kin').focus();return}let okk=true;try{localStorage.setItem('adbkey',v)}catch(e){okk=false}$('kin').value='';$('kin').placeholder=okk?'Key saved \u2713 (paste a new one to replace it)':'Paste flight data key';b.textContent=okk?'Saved \u2713':'Save key';b.style.background=okk?'#1f7a3a':'#2b4fff';setTimeout(()=>{b.textContent='Save key';b.style.background='#2b4fff'},2500);keyUi();if(!okk){$('kst').textContent='This browser blocked saving. Turn off Private Browsing and try again.';return}testKey()};
 if(pkey())$('kin').placeholder='Key saved \u2713 (paste a new one to replace it)';
 $('ver').textContent='Travel Status '+VERSION;
+{const vt=document.createElement('div');vt.id='vtag';vt.textContent=(VERSION.match(/^beta v[\d.]+|^v[\d.]+/)||[VERSION])[0];vt.style.cssText='position:fixed;top:calc(env(safe-area-inset-top,0px) + 4px);right:10px;font-size:10px;font-weight:700;color:#93a0c4;background:#0b1222e6;border:1px solid #26335a;padding:2px 7px;border-radius:8px;z-index:50;pointer-events:none';document.body.appendChild(vt)}
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 $('rf').onclick=refresh;
 refresh();setInterval(refresh,60000);setInterval(()=>{inbAuto().catch(()=>{});if(!document.hidden)inbApply()},60000);setInterval(()=>{if(!document.hidden&&!$('v-tr').hidden)liveLoad()},60000);loadOutlook();setInterval(loadOutlook,600000);
