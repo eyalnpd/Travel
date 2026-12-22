@@ -403,13 +403,46 @@ async function runLive(st, now) {
 }
 
 const SIG = new Map();
+// ---- FlightAware (second source). Hard rule: never spend past the free monthly allowance.
+// The limit sits below $5 on purpose. Spend is read from FlightAware's own usage figure, and every call made since
+// that reading is counted at a deliberately high price, so the estimate can only be too cautious.
+const FA_URL = "https://aeroapi.flightaware.com/aeroapi", FA_LIMIT = 4.5, FA_CALL = 0.02;
+const faMonth = (now) => new Date(now).toISOString().slice(0, 7);
+async function faBudget(st, env, now) {
+  let b = (await st.get("fa")) || {};
+  if (b.month !== faMonth(now)) b = { month: faMonth(now), real: null, since: 0, calls: 0, chkAt: 0 };
+  if (!b.chkAt || now - b.chkAt > 10 * 60000) {
+    try {
+      const r = await fetch(FA_URL + "/account/usage?start=" + b.month + "-01T00:00:00Z", { headers: { "x-apikey": env.FA_KEY, accept: "application/json" } });
+      if (r.ok) { const j = await r.json(); if (typeof j.total_cost === "number") { b.real = j.total_cost; b.since = 0; } }
+      b.usageStatus = r.status;
+    } catch (e) { b.usageStatus = 0; }
+    b.chkAt = now;
+  }
+  // FlightAware's figure can lag, so never count less than 1 cent for every call this relay has made this month
+  b.spent = Math.round(Math.max((b.real == null ? 0 : b.real) + (b.real == null ? b.calls : b.since) * FA_CALL, (b.calls || 0) * 0.01) * 1000) / 1000;
+  return b;
+}
+async function faGet(st, env, now, path) {
+  const b = await faBudget(st, env, now);
+  if (b.spent + FA_CALL > FA_LIMIT) { await st.put("fa", b); return { stop: true, b }; }
+  b.calls = (b.calls || 0) + 1; b.since = (b.since || 0) + 1; b.spent = Math.round((b.spent + FA_CALL) * 1000) / 1000;
+  await st.put("fa", b);
+  try {
+    const r = await fetch(FA_URL + path, { headers: { "x-apikey": env.FA_KEY, accept: "application/json" } });
+    if (!r.ok) return { err: r.status, b };
+    return { j: await r.json(), b };
+  } catch (e) { return { err: 0, b }; }
+}
+const faPub = (b) => ({ month: b.month, spent: b.spent || 0, limit: FA_LIMIT, calls: b.calls || 0, billed: b.real, usageCheck: b.usageStatus == null ? null : b.usageStatus });
+const FAMEM = new Map();
 export async function handle(req, env, st) {
   const H = cors(req);
   const J = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...H, "content-type": "application/json", "cache-control": "no-store" } });
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 25, liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 26, liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faKeySet: !!env.FA_KEY, fa: env.FA_KEY ? faPub((await st.get("fa")) || {}) : null, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
   if (p === "/cron") {
     if (!env.OWNER_CODE || req.headers.get("x-internal") !== env.OWNER_CODE) return J({ error: "notfound" }, 404);
     await faaPull(st, "events");
@@ -622,6 +655,32 @@ export async function handle(req, env, st) {
   // owner only below
   if (!p.startsWith("/admin/")) return J({ error: "notfound" }, 404);
   if (!owner) return J({ error: "code", message: "Owner code needed" }, 401);
+  // owner-only test: what FlightAware says about one flight, to compare with the current source
+  if (p === "/admin/fa") {
+    if (!env.FA_KEY) return J({ error: "fa", message: "FlightAware key is not set in the relay" }, 400);
+    const ident = String(url.searchParams.get("ident") || "").toUpperCase(), date = String(url.searchParams.get("date") || ""), from = String(url.searchParams.get("o") || "").toUpperCase();
+    if (!/^[A-Z]{3}\d{1,4}$/.test(ident) || !/^\d{4}-\d\d-\d\d$/.test(date)) return J({ error: "path", message: "Flight number and day needed" }, 400);
+    const ck = ident + "|" + date + "|" + from, hit = FAMEM.get(ck);
+    if (hit && now - hit.at < 120000) return J({ ...hit.v, budget: faPub(await faBudget(st, env, now)), cached: true });
+    const a = await faGet(st, env, now, "/flights/" + ident + "?max_pages=1");
+    if (a.stop) return J({ error: "falimit", message: "FlightAware free allowance for this month is used up ($" + a.b.spent.toFixed(2) + " of $" + FA_LIMIT.toFixed(2) + "). Nothing more is asked until next month.", budget: faPub(a.b) }, 429);
+    if (!a.j) return J({ error: "fa", message: "FlightAware answered " + a.err, budget: faPub(a.b) }, 502);
+    const loc = (t, tz) => { try { return new Date(t).toLocaleDateString("en-CA", { timeZone: tz || "UTC" }); } catch (e) { return String(t).slice(0, 10); } };
+    const list = (a.j.flights || []).filter((f) => f.scheduled_out || f.scheduled_off);
+    const f = list.find((f) => loc(f.scheduled_out || f.scheduled_off, (f.origin || {}).timezone) === date && (!from || (f.origin || {}).code_iata === from)) || list.find((f) => loc(f.scheduled_out || f.scheduled_off, (f.origin || {}).timezone) === date);
+    if (!f) return J({ ok: true, found: false, budget: faPub(a.b) });
+    const v = { ok: true, found: true, flight: { ident: f.ident_iata || f.ident, status: f.status || "", o: (f.origin || {}).code_iata || "", d: (f.destination || {}).code_iata || "", otz: (f.origin || {}).timezone || "", dtz: (f.destination || {}).timezone || "",
+      out_s: f.scheduled_out || null, out_e: f.estimated_out || null, out_a: f.actual_out || null, in_s: f.scheduled_in || null, in_e: f.estimated_in || null, in_a: f.actual_in || null,
+      gate_o: f.gate_origin || "", gate_d: f.gate_destination || "", term_o: f.terminal_origin || "", term_d: f.terminal_destination || "", bag: f.baggage_claim || "", reg: f.registration || "", type: f.aircraft_type || "", cancelled: !!f.cancelled, diverted: !!f.diverted, inbound: null } };
+    if (f.inbound_fa_flight_id) {
+      const i2 = await faGet(st, env, now, "/flights/" + encodeURIComponent(f.inbound_fa_flight_id) + "?max_pages=1");
+      const g = i2.j && (i2.j.flights || [])[0];
+      v.flight.inbound = g ? { ident: g.ident_iata || g.ident, o: (g.origin || {}).code_iata || "", reg: g.registration || "", in_e: g.estimated_in || g.scheduled_in || null, in_a: g.actual_in || null, status: g.status || "" } : { ident: "", note: i2.stop ? "allowance reached" : "not returned" };
+    }
+    if (FAMEM.size > 50) FAMEM.clear();
+    FAMEM.set(ck, { at: now, v });
+    return J({ ...v, budget: faPub(await faBudget(st, env, now)) });
+  }
   if (p === "/admin/people") {
     await st.put("u:owner", u);
     const m = await st.list({ prefix: "u:" });
