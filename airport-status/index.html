@@ -95,7 +95,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="chips" id="chips"></div>
 <select class="in" id="more" hidden></select>
 <div style="display:grid;grid-template-columns:minmax(104px,.55fr) 1.45fr;gap:10px;margin-bottom:12px">
-<label style="display:block;background:var(--card);border:1px solid #26335a;border-radius:12px;padding:8px 13px"><div style="font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:.5px;white-space:nowrap">Flight no.</div><input id="fn" autocomplete="off" inputmode="numeric" maxlength="4" placeholder="2407" style="width:100%;background:transparent;border:0;outline:0;color:var(--tx);font-size:20px;font-weight:700;padding:0"></label>
+<label style="display:block;background:var(--card);border:1px solid #26335a;border-radius:12px;padding:8px 13px"><div style="font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:.5px;white-space:nowrap">Flight no.</div><input id="fn" autocomplete="off" inputmode="numeric" pattern="[0-9]*" maxlength="8" placeholder="2407" style="width:100%;background:transparent;border:0;outline:0;color:var(--tx);font-size:20px;font-weight:700;padding:0"></label>
 <label style="display:block;background:var(--card);border:1px solid #26335a;border-radius:12px;padding:8px 13px;position:relative"><div style="font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:.5px">Day</div><select id="dsel" style="width:100%;background:transparent;border:0;outline:0;color:var(--tx);font-size:19px;font-weight:700;padding:0 16px 0 0;appearance:none;-webkit-appearance:none;white-space:nowrap;text-overflow:clip"><option value="0">Today</option><option value="1">Tomorrow</option><option value="2">In 2 days</option></select><span style="position:absolute;right:12px;bottom:10px;color:var(--mute);pointer-events:none">&#9662;</span></label>
 </div>
 <div style="display:flex;background:var(--card);border-radius:12px;padding:3px;margin-bottom:12px" id="wtog"><button data-wm="0" style="flex:1;border:0;border-radius:10px;padding:9px;font-size:14px;font-weight:700;background:transparent;color:var(--mute)">Add to my trip</button><button data-wm="1" style="flex:1;border:0;border-radius:10px;padding:9px;font-size:14px;font-weight:700;background:transparent;color:var(--mute)">Just watch</button></div>
@@ -147,7 +147,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v1.00.2 · Dec 21, 2026';
+const VERSION='beta v1.00.3 · Dec 21, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -387,6 +387,7 @@ function addLeg(q,pick,nm,w){const e=fdata.flights[fkey(q)];if(e&&e.legs&&e.legs
   if(!saved.length||!trip){trip={o:q.o,d:q.d,date:q.date,auto:true};sv('trip',trip)}
   saved.push(q);sv('flights',saved);rsel=null;lastq=null;syncTrip();$('fn').value='';fl();showRes();keyUi();const an=$('addn');an.innerHTML='Added '+nm+' \u00b7 '+q.o+' \u2192 '+q.d+' \u2713';an.style.color='#4ade80'}
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-leg]');if(b&&pend){const p=pend;pend=null;addLeg(p.q,p.L[+b.dataset.leg],p.nm,p.w)}});
+$('fn').addEventListener('input',()=>{const f=$('fn'),v=f.value.replace(/\D/g,'').slice(0,4);if(f.value!==v)f.value=v});
 $('dsel').onchange=()=>{day=+$('dsel').value;fl()};
 $('look').onclick=()=>{let n='',o=$('fo').value.trim().toUpperCase().slice(0,3),dd=$('fd').value.trim().toUpperCase().slice(0,3),via=$('fv').value.trim().toUpperCase().slice(0,3);
   if(!o)o=(trip&&trip.o)||'RDU';if(!dd)dd=(trip&&trip.d)||'EWR';const date=(trip&&saved.length?trip.date:ymd(day));
