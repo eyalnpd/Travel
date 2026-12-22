@@ -306,7 +306,7 @@ export async function handle(req, env, st) {
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 15, liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 16, liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
   if (p === "/cron") {
     if (!env.OWNER_CODE || req.headers.get("x-internal") !== env.OWNER_CODE) return J({ error: "notfound" }, 404);
     await faaPull(st, "events");
@@ -422,6 +422,21 @@ export async function handle(req, env, st) {
     await notify(st, u, "Travel Status", "Test notification. Alerts are working on this phone.", now);
     await st.put("u:" + id, u);
     return J({ ok: true, code: (u.pushLast || {}).code || 0, why: (u.pushLast || {}).why || "", phones: (u.push || []).length });
+  }
+  // an inbound flight number someone typed for a flight and day: shared with everyone tracking that flight
+  if (p === "/inb") {
+    const k = String(req.method === "POST" ? body.k : url.searchParams.get("k") || "");
+    if (!/^[A-Z0-9]{2,3}\d{1,4}_\d{4}-\d\d-\d\d$/.test(k)) return J({ error: "path", message: "Unknown flight" }, 400);
+    let rec = await st.get("inb:" + k);
+    if (rec && now - rec.at > 4 * 86400000) { await st.delete("inb:" + k); rec = null; }
+    if (req.method === "POST") {
+      const num = String(body.num || "");
+      if (!num) { if (rec && rec.by === id) await st.delete("inb:" + k); return J({ ok: true }); }
+      if (!/^\d{1,4}$/.test(num)) return J({ error: "path", message: "Flight numbers are digits only" }, 400);
+      await st.put("inb:" + k, { num, by: id, name: String(u.name || "").slice(0, 24), at: now });
+      return J({ ok: true });
+    }
+    return J(rec ? { ok: true, num: rec.num, name: rec.name || "", mine: rec.by === id } : { ok: true, num: "" });
   }
   if (p === "/live" && req.method === "POST") {
     const reg = String(body.reg || "").toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 8);
