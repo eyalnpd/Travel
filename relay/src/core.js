@@ -277,12 +277,20 @@ async function livePoll(st, rec, now) {
   rec.miss = 0; delete rec.feedErr;
   return liveStep(rec, s, now);
 }
+// when the relay watches a registered plane: from 2 h before departure if its inbound flight is already in, otherwise from 5 h
+const liveDue = (rec, now) => {
+  const parked = rec.ev.in_park || (rec.ev.in_land && now - rec.ev.in_land > 20 * 60000);
+  if (now < rec.dep - (rec.fromH === 2 || parked ? 2 : 5) * 3600000) return false;
+  if (rec.ev.gate && now > rec.ev.gate + 10 * 60000) return false;
+  if (rec.ev.div && now > rec.ev.div.t + 30 * 60000) return false;
+  return true;
+};
 async function runLive(st, now) {
   const all = await st.list({ prefix: "lv:" });
   let n = 0;
   for (const [k, rec] of all) {
     if (now > rec.exp) { await st.delete(k); continue; }
-    if (now < rec.dep - 5 * 3600000 || (now < rec.dep - 2 * 3600000 && (rec.ev.in_park || (rec.ev.in_land && now - rec.ev.in_land > 20 * 60000))) || (rec.ev.gate && now > rec.ev.gate + 10 * 60000) || (rec.ev.div && now > rec.ev.div.t + 30 * 60000)) continue;
+    if (!liveDue(rec, now)) continue;
     if (n++ >= 15) break;
     const fresh = await livePoll(st, rec, now);
     for (const e of fresh) {
@@ -306,7 +314,7 @@ export async function handle(req, env, st) {
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 17, liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 18, liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
   if (p === "/cron") {
     if (!env.OWNER_CODE || req.headers.get("x-internal") !== env.OWNER_CODE) return J({ error: "notfound" }, 404);
     await faaPull(st, "events");
@@ -447,10 +455,10 @@ export async function handle(req, env, st) {
     const k = "lv:" + reg + ":" + O.c + D.c;
     let rec = await st.get(k);
     if (!rec || Math.abs(rec.dep - dep) > 6 * 3600000) rec = { reg, O, D, dep, arr: arr || dep + 3 * 3600000, nm: String(body.nm || "").slice(0, 10), subs: {}, ev: {}, st: {}, last: null };
-    rec.dep = dep; if (arr) rec.arr = arr;
+    rec.dep = dep; if (arr) rec.arr = arr; rec.fromH = body.from === 2 ? 2 : 5;
     rec.exp = Math.max(rec.arr, now) + 4 * 3600000;
     if (!rec.subs[id]) { if (Object.keys(rec.subs).length < 20) rec.subs[id] = 1; }
-    if (now > rec.dep - 5 * 3600000 && !(rec.polled && now - rec.polled < 45000)) await livePoll(st, rec, now);
+    if (liveDue(rec, now) && !(rec.polled && now - rec.polled < 45000)) await livePoll(st, rec, now);
     await st.put(k, rec);
     return J({ ok: true, reg, ev: rec.ev, last: rec.last, miss: rec.miss || 0, feedErr: rec.feedErr === undefined ? null : rec.feedErr, now });
   }
