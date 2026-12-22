@@ -40,15 +40,39 @@ function what(p) {
   if (p.startsWith("/flights/airports/iata/")) return "looked at " + s[4] + " flights";
   return "tested the connection";
 }
-function note(u, a, units, now) {
+// one tight line about a looked-up flight, for the owner's People list (the lookup is already paid for)
+function brief(path, txt) {
+  if (!path.startsWith("/flights/number/")) return null;
+  try {
+    const list = JSON.parse(txt); if (!Array.isArray(list) || !list.length) return null;
+    const stOf = (f) => String(f.status || "").replace(/ /g, "");
+    const f = list.find((f) => !f.isCargo && !/^(Arrived|Cancel)/.test(stOf(f))) || list[0];
+    const dep = f.departure || {}, arr = f.arrival || {}, st = stOf(f);
+    const hh = (t) => { const m = /(\d\d):(\d\d)/.exec((t && t.local) || ""); if (!m) return ""; const h = +m[1]; return ((h + 11) % 12) + 1 + ":" + m[2] + (h < 12 ? " AM" : " PM"); };
+    const ms = (t) => (t && t.utc ? Date.parse(t.utc.replace(" ", "T")) : NaN);
+    const o = { r: ((dep.airport || {}).iata || "?") + "\u2192" + ((arr.airport || {}).iata || "?") };
+    if (/^Cancel/.test(st)) { o.s = "Cancelled"; o.c = "r"; }
+    else if (st === "Diverted") { o.s = "Diverted"; o.c = "r"; }
+    else if (st === "Arrived") { o.s = "Landed"; o.c = "g"; o.k = hh(arr.runwayTime || arr.revisedTime || arr.scheduledTime); }
+    else if (["Departed", "EnRoute", "Approaching"].includes(st)) { o.s = "In the air"; o.c = "b"; const t = hh(arr.revisedTime || arr.scheduledTime); if (t) o.k = "lands " + t; }
+    else {
+      const d = Math.round((ms(dep.revisedTime) - ms(dep.scheduledTime)) / 60000);
+      if (d >= 15) { o.s = "Delayed " + (d >= 120 ? Math.floor(d / 60) + " h " + (d % 60) + " min" : d + " min"); o.c = "y"; } else { o.s = "On time"; o.c = "g"; }
+      const t = hh(dep.revisedTime || dep.scheduledTime); if (t) o.k = "departs " + t;
+      if (dep.gate) o.g = String(dep.gate).slice(0, 6);
+    }
+    return o;
+  } catch (e) { return null; }
+}
+function note(u, a, units, now, x) {
   const d = day(now);
   if (u.day !== d) { u.day = d; u.units = 0; }
   u.units = (u.units || 0) + units;
   u.last = now;
   u.opened = u.opened || now;
   const top = u.acts && u.acts[0];
-  if (top && top.a === a && now - top.t < 600000) top.t = now;
-  else u.acts = [{ t: now, a }, ...(u.acts || [])].slice(0, 5);
+  if (top && top.a === a && now - top.t < 600000) { top.t = now; if (x) top.x = x; }
+  else u.acts = [{ t: now, a, ...(x ? { x } : {}) }, ...(u.acts || [])].slice(0, 5);
 }
 
 // short shared memory of lookups: the same flight asked twice costs units once
@@ -385,7 +409,7 @@ export async function handle(req, env, st) {
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 22, liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 23, liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
   if (p === "/cron") {
     if (!env.OWNER_CODE || req.headers.get("x-internal") !== env.OWNER_CODE) return J({ error: "notfound" }, 404);
     await faaPull(st, "events");
@@ -475,7 +499,7 @@ export async function handle(req, env, st) {
     if (u.day === day(now) && !owner && (u.units || 0) + c > capOf(u)) return J({ error: "cap", message: "Daily limit reached. Try again tomorrow." }, 429);
     const ck = path + url.search, hit = cget(ck, ttl(path));
     if (hit) {
-      note(u, what(path), 0, now);
+      note(u, what(path), 0, now, hit.status === 200 ? brief(path, hit.body) : null);
       await st.put("u:" + id, u);
       return new Response(hit.status === 204 ? null : hit.body, { status: hit.status, headers: { ...H, "content-type": hit.ct, "cache-control": "no-store", "x-cache": "hit" } });
     }
@@ -483,7 +507,7 @@ export async function handle(req, env, st) {
     const txt = await r.text();
     const ct = r.headers.get("content-type") || "application/json";
     if (r.ok || r.status === 204 || r.status === 404) cset(ck, { status: r.status, body: txt, ct });
-    note(u, what(path), r.ok ? c : 0, now);
+    note(u, what(path), r.ok ? c : 0, now, r.ok ? brief(path, txt) : null);
     await st.put("u:" + id, u);
     await addTotal(st, now, c, r.ok);
     return new Response(r.status === 204 ? null : txt, { status: r.status, headers: { ...H, "content-type": ct, "cache-control": "no-store" } });
