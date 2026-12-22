@@ -469,7 +469,29 @@ async function runFa(st, env, now) {
   for (const [k, r] of all) {
     if (now > r.dep + 6 * 3600000) { await st.delete(k); continue; }
     const mins = (r.dep - now) / 60000, cp = FA_CP.find((c) => mins <= c[0] && mins > c[1]);
-    if (!cp || (r.cp || {})[cp[2]]) continue;
+    // pushback: the free signal often cannot see the ramp. Ask once, a few minutes after the expected departure,
+    // and once more 15 minutes later if the flight had not left yet. Skipped when the signal already saw it.
+    if (!cp) {
+      const F0 = r.v && r.v.flight, due = Math.max(r.dep, F0 && F0.out_e ? Date.parse(F0.out_e) || 0 : 0) + 7 * 60000, P = r.push || { n: 0, at: 0 };
+      if (now < due || now > r.dep + 4 * 3600000 || (F0 && F0.out_a) || P.n >= 2 || (P.at && now - P.at < 15 * 60000)) continue;
+      const lv = [...(await st.list({ prefix: "lv:" }))].find(([, q]) => q.nm === r.nm && Math.abs(q.dep - r.dep) < 6 * 3600000);
+      if (lv && (lv[1].ev.push || lv[1].ev.off)) { r.push = { n: 2, at: now }; await st.put(k, r); continue; }
+      if (n++ >= 6) break;
+      r.push = { n: P.n + 1, at: now };
+      const x = await faFlight(st, env, now, r.ident, r.date, r.o, F0 && F0.inbound);
+      if (x.v && x.v.found) { r.v = x.v; r.at = now; }
+      await st.put(k, r);
+      const out = x.v && x.v.found && x.v.flight.out_a ? Date.parse(x.v.flight.out_a) : 0;
+      if (out && lv) {
+        const [lk, q] = lv; q.ev.push = out; await st.put(lk, q);
+        for (const uid of Object.keys(q.subs || {})) {
+          const u = await st.get("u:" + uid);
+          if (u && !u.blocked && (u.push || []).length) { if (await notify(st, u, q.nm + " pushed back", "Left the gate at " + q.O.c + ", " + hhmm(out, q.O.off), now)) await st.put("u:" + uid, u); }
+        }
+      }
+      continue;
+    }
+    if ((r.cp || {})[cp[2]]) continue;
     const F = r.v && r.v.flight;
     r.cp = { ...(r.cp || {}), [cp[2]]: now };
     if (F && F.gate_o && (F.reg || (F.inbound && F.inbound.ident))) { await st.put(k, r); continue; }
@@ -486,7 +508,7 @@ export async function handle(req, env, st) {
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 27, liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faKeySet: !!env.FA_KEY, fa: env.FA_KEY ? faPub((await st.get("fa")) || {}) : null, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 28, liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faKeySet: !!env.FA_KEY, fa: env.FA_KEY ? faPub((await st.get("fa")) || {}) : null, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
   if (p === "/cron") {
     if (!env.OWNER_CODE || req.headers.get("x-internal") !== env.OWNER_CODE) return J({ error: "notfound" }, 404);
     await faaPull(st, "events");
@@ -613,7 +635,7 @@ export async function handle(req, env, st) {
     const tr = (await st.get("t:" + id)) || {};
     if (!(tr.flights || []).some((f) => f.c + f.n === m[1] + m[2] && f.date === m[3])) return J({ ok: true, v: null });
     let r = await st.get("fac:" + k);
-    if (!r) { r = { ident, o, date: m[3], dep, cp: {}, v: null }; await st.put("fac:" + k, r); }
+    if (!r) { r = { ident, o, date: m[3], dep, cp: {}, v: null, nm: m[1] + " " + m[2] }; await st.put("fac:" + k, r); }
     else if (Math.abs(r.dep - dep) > 60000 && Math.abs(r.dep - dep) < 12 * 3600000) { r.dep = dep; await st.put("fac:" + k, r); }
     return J({ ok: true, v: r.v && r.v.found ? r.v.flight : null, at: r.at || null });
   }
