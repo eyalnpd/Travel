@@ -148,7 +148,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v1.03.5 · Dec 21, 2026';
+const VERSION='beta v1.03.6 · Dec 21, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -610,7 +610,9 @@ function shareUi(){const fb=$('folb'),sb=$('shb');if(!fb)return;
   if(can&&on&&!$('shx'))$('shn').innerHTML='Trip is shared. <a href="#" id="shx" style="color:#9db4ff">Stop sharing</a>'}
 const LVD={};
 const lreg=l=>l&&(l.reg||(l.guess&&l.guess.typed&&l.guess.reg))||'';
-const liveOn=l=>!!(l&&lreg(l)&&!l.cancelled&&l.from&&l.to&&Date.now()>Date.parse(l.out_e||l.out_s)-5*36e5&&!(l.in_a&&Date.now()>Date.parse(l.in_a)+40*6e4));
+// the inbound plane already at the gate: nothing to watch until 2 hours before departure. Still on its way: watch from 5 hours out.
+const liveFrom=l=>{const g=(l.chain&&l.chain[0])||l.guess;return g&&(g.in_a||inbDone(g))?2:5};
+const liveOn=l=>!!(l&&lreg(l)&&!l.cancelled&&l.from&&l.to&&Date.now()>Date.parse(l.out_e||l.out_s)-liveFrom(l)*36e5&&!(l.in_a&&Date.now()>Date.parse(l.in_a)+40*6e4));
 async function liveLoad(){if(FOL||!(ocode||uid)||blocked)return;let ch=false;for(const x of saved){const L=legsOf(x),l=L&&L[0];if(!liveOn(l))continue;const a=APLL[l.from],b=APLL[l.to];if(!a||!b)continue;
     try{const j=await rcall('/live',{reg:lreg(l),o:l.from,d:l.to,olat:a[0],olon:a[1],dlat:b[0],dlon:b[1],ooff:OFF[l.from]||0,doff:OFF[l.to]||0,dep:Date.parse(l.out_s),arr:Date.parse(l.in_s),nm:x.c+' '+x.n});LVD[fkey(x)]=j;ch=true}catch(e){}}
   if(ch)fl()}

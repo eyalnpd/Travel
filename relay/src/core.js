@@ -282,7 +282,7 @@ async function runLive(st, now) {
   let n = 0;
   for (const [k, rec] of all) {
     if (now > rec.exp) { await st.delete(k); continue; }
-    if (now < rec.dep - 5 * 3600000 || (rec.ev.gate && now > rec.ev.gate + 10 * 60000) || (rec.ev.div && now > rec.ev.div.t + 30 * 60000)) continue;
+    if (now < rec.dep - 5 * 3600000 || (now < rec.dep - 2 * 3600000 && (rec.ev.in_park || (rec.ev.in_land && now - rec.ev.in_land > 20 * 60000))) || (rec.ev.gate && now > rec.ev.gate + 10 * 60000) || (rec.ev.div && now > rec.ev.div.t + 30 * 60000)) continue;
     if (n++ >= 15) break;
     const fresh = await livePoll(st, rec, now);
     for (const e of fresh) {
@@ -306,7 +306,7 @@ export async function handle(req, env, st) {
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 16, liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 17, liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
   if (p === "/cron") {
     if (!env.OWNER_CODE || req.headers.get("x-internal") !== env.OWNER_CODE) return J({ error: "notfound" }, 404);
     await faaPull(st, "events");
