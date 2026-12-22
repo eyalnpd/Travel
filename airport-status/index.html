@@ -73,6 +73,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div id="v-tr" hidden>
 <div class="head"><div><h1 id="trh">Your trip</h1><div class="sub" id="trsub">One flight or several legs</div></div><div style="display:flex;gap:8px;align-items:center"><button class="rf" id="shr" hidden>Share</button><button class="rf" id="frf">&#8635; Refresh</button></div></div>
 <div id="folb"></div>
+<div id="liveb"></div>
 <div id="tpath"></div>
 <div id="shb"></div>
 <div id="saved"></div>
@@ -147,7 +148,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v1.00.3 · Dec 21, 2026';
+const VERSION='beta v1.01.0 · Dec 21, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -179,7 +180,17 @@ function parse(xml){
   });
   return out;
 }
-const tf=s=>{const d=new Date(s);return isNaN(d)?'':d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})};
+// Every clock time is shown on the clock of the airport it belongs to (departure = origin airport, arrival = destination airport).
+const TZG={'America/New_York':'ATL BOS BWI CLE CLT CMH CVG DCA DTW EWR FLL IAD IND JFK LGA MCO MIA PBI PHL PIT RDU RSW TPA BTV SYR GSO ILM AVL CHS SAV JAX RIC ORF BUF ALB BDL PVD TEB HPN ISP SRQ MYR PWM ROC CAK DAY GRR SDF LEX TYS CHA GSP CAE FAY EYW',
+  'America/Chicago':'AUS BNA DAL DFW HOU IAH MCI MDW MEM MKE MSP MSY ORD SAT STL OMA DSM MSN OKC TUL LIT BHM HSV JAN XNA ICT SHV',
+  'America/Denver':'DEN SLC ASE ABQ BOI COS EGE JAC BZN MSO BIL','America/Phoenix':'PHX TUS',
+  'America/Los_Angeles':'LAS LAX OAK PDX SAN SEA SFO SJC SMF SNA BUR ONT LGB PSP RNO GEG','America/Anchorage':'ANC FAI','Pacific/Honolulu':'HNL OGG KOA LIH'};
+const TZ={};Object.keys(TZG).forEach(z=>TZG[z].split(' ').forEach(c=>TZ[c]=z));
+const atm=(s,c)=>{const d=s instanceof Date?s:new Date(s);if(isNaN(d))return '';const o={hour:'numeric',minute:'2-digit'};
+  if(c&&TZ[c]){try{return d.toLocaleTimeString('en-US',{...o,timeZone:TZ[c]})}catch(e){}}
+  if(c&&typeof OFF!=='undefined'&&OFF[c]!=null)return new Date(d.getTime()+OFF[c]*6e4).toLocaleTimeString('en-US',{...o,timeZone:'UTC'});
+  return d.toLocaleTimeString([],o)};
+const tf=(s,c)=>atm(s,c);
 function parseEv(arr){
   const out=[];let latest=0;
   const rs=o=>(o.reason||o.impactingCondition||o.simpleText||o.text||'').replace(/^[A-Z ]+\/\s*/,'').trim();
@@ -187,12 +198,12 @@ function parseEv(arr){
   const mx=o=>{const t=Date.parse(o&&(o.updateTime||o.updatedAt));if(t>latest)latest=t};
   arr.forEach(a=>{const code=a.airportId;if(!code)return;
     ['groundStop','groundDelay','arrivalDelay','departureDelay','airportClosure','deicing'].forEach(k=>{const o=a[k];if(!o)return;mx(o);
-      if(k==='groundStop')out.push({code,kind:'stop',d:J(rs(o),(o.endTime||o.expTime)&&'until '+(tf(o.endTime||o.expTime)||(o.endTime||o.expTime)))});
+      if(k==='groundStop')out.push({code,kind:'stop',d:J(rs(o),(o.endTime||o.expTime)&&'until '+(tf(o.endTime||o.expTime,code)||(o.endTime||o.expTime)))});
       else if(k==='groundDelay')out.push({code,kind:'gdp',d:J(rs(o),(o.averageDelay||o.avg)&&'avg '+(o.averageDelay||o.avg)+(/^\d+$/.test(''+(o.averageDelay||o.avg))?' min':''))});
       else if(k==='arrivalDelay'||k==='departureDelay'){const ad=o.arrivalDeparture||{};
-        out.push({code,kind:'delay',d:J((ad.type||(k==='arrivalDelay'?'Arrival':'Departure'))+(o.averageDelay?' +'+o.averageDelay+' min':''),rs(o),o.updateTime&&'updated '+tf(o.updateTime))})}
+        out.push({code,kind:'delay',d:J((ad.type||(k==='arrivalDelay'?'Arrival':'Departure'))+(o.averageDelay?' +'+o.averageDelay+' min':''),rs(o),o.updateTime&&'updated '+tf(o.updateTime,code))})}
       else if(k==='airportClosure'){if(NONCOM.test(JSON.stringify(o)))return;out.push({code,kind:'closure',d:rs(o)})}
-      else out.push({code,kind:'deice',d:'Started '+(tf(o.eventTime)||'')})});
+      else out.push({code,kind:'deice',d:'Started '+(tf(o.eventTime,code)||'')})});
   });
   return {out,asOf:latest?tf(latest):''};
 }
@@ -241,12 +252,15 @@ async function loadOutlook(){try{let j=null;try{const r0=await fetch(RELAY+'/faa
       let what=ev.replace(/\b(PROBABLE|POSSIBLE|EXPECTED|LIKELY)\b/g,'');codes.forEach(c=>{what=what.replace(new RegExp('\\b'+c+'\\b[\\/, ]*','g'),'')});
       what=what.replace(/GROUND STOP\/DELAY PROGRAM/,'ground stop or delay program').replace(/\//g,' or ').replace(/\s+/g,' ').trim().toLowerCase();what=what.charAt(0).toUpperCase()+what.slice(1);
       const when=String(p.time||'').replace(/\b(\d{4})\b/g,(m,h)=>zt(h)).replace(/^UNTIL/i,'until').replace(/^AFTER/i,'after').replace(/\s*-\s*/,' to ');
-      out.push({codes,what,lik:lik.toLowerCase(),when})});
+      out.push({codes,what,lik:lik.toLowerCase(),when,rt:String(p.time||'')})});
     outlook=out;try{render()}catch(e){}fl()}catch(e){}}
-const outFor=c=>outlook.filter(o=>o.codes.includes(c)).map(o=>({...o,text:[o.what,o.lik,o.when].filter(Boolean).join(' ')}));
+// FAA gives these times in UTC. Show them on the airport's own clock when we know it, and say so.
+function whenAt(o,c){if(!o.rt||!(TZ[c]||OFF[c]!=null))return o.when;const z=h=>{const d=new Date();d.setUTCHours(+h.slice(0,2),+h.slice(2),0,0);if(d-Date.now()<-6*3600e3)d.setUTCDate(d.getUTCDate()+1);return atm(d,c)};
+  return o.rt.replace(/\b(\d{4})\b/g,(m,h)=>z(h)).replace(/^UNTIL/i,'until').replace(/^AFTER/i,'after').replace(/\s*-\s*/,' to ')+' '+c+' time'}
+const outFor=c=>outlook.filter(o=>o.codes.includes(c)).map(o=>({...o,when:whenAt(o,c),text:[o.what,o.lik,whenAt(o,c)].filter(Boolean).join(' ')}));
 function outlookRows(){if(!outlook.length)return '';const mineC=tripAp().map(a=>a.code);const LK={probable:'#fb923c',likely:'#fb923c',expected:'#fb923c',possible:'#fbbf24'};
   const rows=outlook.slice().sort((a,b)=>(mineC.some(c=>b.codes.includes(c))?1:0)-(mineC.some(c=>a.codes.includes(c))?1:0)).slice(0,10);
-  return '<div class="lbl">FAA outlook (later today)</div>'+rows.map(o=>{const m=mineC.some(c=>o.codes.includes(c));return `<div class="row" style="display:flex;align-items:center;gap:12px;padding:10px 14px"><b style="font-size:17px;min-width:44px;color:${m?'#fbbf24':'#eef2ff'}">${o.codes.join(' ')}</b><div style="flex:1;font-size:13px;line-height:1.35"><div style="color:#dfe7ff">${esc(o.what)}</div><div style="color:#93a0c4">${esc(o.when)}</div></div>${o.lik?`<span style="font-size:12px;font-weight:700;color:${LK[o.lik]||'#a6b3d6'}">${o.lik.charAt(0).toUpperCase()+o.lik.slice(1)}</span>`:''}</div>`}).join('')}
+  return '<div class="lbl">FAA outlook (later today)</div>'+rows.map(o=>{const m=mineC.some(c=>o.codes.includes(c));return `<div class="row" style="display:flex;align-items:center;gap:12px;padding:10px 14px"><b style="font-size:17px;min-width:44px;color:${m?'#fbbf24':'#eef2ff'}">${o.codes.join(' ')}</b><div style="flex:1;font-size:13px;line-height:1.35"><div style="color:#dfe7ff">${esc(o.what)}</div><div style="color:#93a0c4">${esc(whenAt(o,o.codes[0]))}</div></div>${o.lik?`<span style="font-size:12px;font-weight:700;color:${LK[o.lik]||'#a6b3d6'}">${o.lik.charAt(0).toUpperCase()+o.lik.slice(1)}</span>`:''}</div>`}).join('')}
 function segTitle(){
   let lv=1,line='';
   const codes=tripAp().map(a=>a.code);marks.forEach(c=>{if(!codes.includes(c))codes.push(c)});
@@ -335,15 +349,15 @@ function fl(){
     if(w==='g')return `<div style="background:rgba(74,222,128,.10);border-radius:10px;padding:8px 10px;font-size:13px;color:#dfe7ff;margin-bottom:10px"><b style="color:#4ade80">Trip on track</b></div>`;
     return `<div style="border-left:3px solid ${SC[w]};background:rgba(255,255,255,.06);border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.45;color:#dfe7ff;margin-bottom:10px"><b style="color:${SC[w]}">${w==='y'?'Trip needs watching.':'Trip at risk.'}</b> ${[...new Set(why)].slice(0,3).join('; ')}.</div>`};
   const st=stopsOf();$('trh').textContent=st.length?(st[0].code+' to '+((trip&&trip.d)||st[st.length-1].code)):'Your trip';
-  $('tpath').innerHTML=tripPath()+tsum();shareUi();const ts0=$('tsofar');if(ts0)ts0.innerHTML=tripSoFar();
+  $('tpath').innerHTML=tripPath()+tsum();shareUi();try{liveBanner()}catch(e){}const ts0=$('tsofar');if(ts0)ts0.innerHTML=tripSoFar();
   const FCOL=['#60a5fa','#c4b5fd','#5eead4','#f9a8d4','#fcd34d'];
   const fst=q=>{const L=q.L;if(!L)return ['','#a6b3d6',false];const done=L.every(l=>l.in_a),l=L.find(l=>!l.in_a)||L[L.length-1];if(L.some(l=>l.cancelled))return ['Cancelled','#ff6b6b',false];if(done)return ['Landed','#4ade80',true];if(l.out_a)return ['In the air','#60a5fa',false];const dl=l.out_e&&l.out_s?Math.round((Date.parse(l.out_e)-Date.parse(l.out_s))/6e4):0;return dl>=15?['+'+dl+' min','#fbbf24',false]:['On time','#4ade80',false]};
   $('saved').innerHTML=OR.map((q,k)=>{const {x,i}=q,cn=CMX[fkey(x)],c=FCOL[k%FCOL.length],s=fst(q),fk=fkey(x),shut=s[2]&&!foldOpen[fk],la=q.L&&q.L[q.L.length-1];
-    return `<div class="row" id="fc${k}" style="display:block;padding:0;overflow:hidden;border-left:4px solid ${c}${shut?';opacity:.65':''}"><div data-fold="${fk}" style="display:flex;align-items:center;gap:10px;background:${c}22;border-bottom:1px solid ${c}55;padding:9px 12px;cursor:pointer"><div style="flex:0 0 26px;height:26px;border-radius:50%;background:${c};color:#0b1220;font-weight:800;font-size:14px;display:flex;align-items:center;justify-content:center">${k+1}</div><div style="flex:1;min-width:0"><div style="font-size:17px;font-weight:800">${x.c} ${x.n}</div><div style="font-size:12px;color:var(--mute)">${(x.o||'?')+' \u2192 '+(x.d||'?')} \u00b7 ${dn(x.date)}</div></div>${s[0]?`<span style="font-size:12px;font-weight:700;color:${s[1]}">${s[0]}</span>`:''}${FOL?'':`<button class="x" data-del="${i}" aria-label="Remove from trip">\u00d7</button>`}</div>${shut?`<div data-fold="${fk}" style="padding:8px 12px;font-size:12px;color:var(--mute);display:flex;justify-content:space-between;cursor:pointer"><span>Landed${la&&la.in_a?' '+tm(la.in_a):''}. Tap to open details.</span><span>\u25be</span></div>`:`<div style="padding:12px 14px">${detail(x.c,x.n,x.date,x.o,x.d)}${links(x.c,x.n,x.o,x.d,x.date)}</div>`}</div>${cn&&!cn.done?`<div style="display:flex;flex-direction:column;align-items:center;margin:-10px 0 0"><div style="width:2px;height:10px;background:#34467a"></div><div style="padding:5px 14px;border-radius:99px;border:1px solid #34467a;background:#0f1730;font-size:12px;font-weight:700;color:${cn.cur<30?'#ff6b6b':cn.cur<45?'#fb923c':cn.orig-cn.cur>=20?'#fbbf24':'#4ade80'}">Connection at ${cn.at} \u00b7 ${cn.cur<0?'missed':mins(cn.cur)}${cn.cur!==cn.orig?', originally '+mins(cn.orig):''}</div>${(()=>{const nx=OR[k+1],ta=la&&la.term_d,tb=nx&&nx.L&&nx.L[0]&&nx.L[0].term_o;return ta&&tb&&String(ta)!==String(tb)?`<div style="margin-top:4px;font-size:12px;font-weight:700;color:#fbbf24">Change terminals: ${TV(ta)} \u2192 ${TV(tb)}</div>`:ta&&tb?`<div style="margin-top:4px;font-size:12px;color:var(--mute)">Same terminal (${TV(ta)})</div>`:''})()}<div style="width:2px;height:10px;background:#34467a"></div></div>`:''}`}).join('')+((!FOL&&OR.length&&OR.every(q=>q.L&&q.L.every(l=>l.in_a||l.cancelled)))?'<div class="row" style="display:block;text-align:center"><div style="font-weight:800;color:#4ade80">Trip complete</div><div class="d" style="margin:4px 0 10px">Every flight has landed.</div><button class="go" id="rmtrip" style="background:#22305a;color:#dfe7ff">Remove trip</button></div>':'')||(FOL?'<div class="empty">No flights in this shared trip right now.</div>':'<div class="empty">No trip yet.<br><a href="#" id="kgo" style="color:#9db4ff">Build your trip in Settings \u2699</a></div>');
+    return `<div class="row" id="fc${k}" style="display:block;padding:0;overflow:hidden;border-left:4px solid ${c}${shut?';opacity:.65':''}"><div data-fold="${fk}" style="display:flex;align-items:center;gap:10px;background:${c}22;border-bottom:1px solid ${c}55;padding:9px 12px;cursor:pointer"><div style="flex:0 0 26px;height:26px;border-radius:50%;background:${c};color:#0b1220;font-weight:800;font-size:14px;display:flex;align-items:center;justify-content:center">${k+1}</div><div style="flex:1;min-width:0"><div style="font-size:17px;font-weight:800">${x.c} ${x.n}</div><div style="font-size:12px;color:var(--mute)">${(x.o||'?')+' \u2192 '+(x.d||'?')} \u00b7 ${dn(x.date)}</div></div>${s[0]?`<span style="font-size:12px;font-weight:700;color:${s[1]}">${s[0]}</span>`:''}${FOL?'':`<button class="x" data-del="${i}" aria-label="Remove from trip">\u00d7</button>`}</div>${shut?`<div data-fold="${fk}" style="padding:8px 12px;font-size:12px;color:var(--mute);display:flex;justify-content:space-between;cursor:pointer"><span>Landed${la&&la.in_a?' '+tm(la.in_a,la.to):''}. Tap to open details.</span><span>\u25be</span></div>`:`<div style="padding:12px 14px">${detail(x.c,x.n,x.date,x.o,x.d)}${(()=>{const L0=q.L&&q.L[0];return L0?liveBlock(x,L0):''})()}${links(x.c,x.n,x.o,x.d,x.date)}</div>`}</div>${cn&&!cn.done?`<div style="display:flex;flex-direction:column;align-items:center;margin:-10px 0 0"><div style="width:2px;height:10px;background:#34467a"></div><div style="padding:5px 14px;border-radius:99px;border:1px solid #34467a;background:#0f1730;font-size:12px;font-weight:700;color:${cn.cur<30?'#ff6b6b':cn.cur<45?'#fb923c':cn.orig-cn.cur>=20?'#fbbf24':'#4ade80'}">Connection at ${cn.at} \u00b7 ${cn.cur<0?'missed':mins(cn.cur)}${cn.cur!==cn.orig?', originally '+mins(cn.orig):''}</div>${(()=>{const nx=OR[k+1],ta=la&&la.term_d,tb=nx&&nx.L&&nx.L[0]&&nx.L[0].term_o;return ta&&tb&&String(ta)!==String(tb)?`<div style="margin-top:4px;font-size:12px;font-weight:700;color:#fbbf24">Change terminals: ${TV(ta)} \u2192 ${TV(tb)}</div>`:ta&&tb?`<div style="margin-top:4px;font-size:12px;color:var(--mute)">Same terminal (${TV(ta)})</div>`:''})()}<div style="width:2px;height:10px;background:#34467a"></div></div>`:''}`}).join('')+((!FOL&&OR.length&&OR.every(q=>q.L&&q.L.every(l=>l.in_a||l.cancelled)))?'<div class="row" style="display:block;text-align:center"><div style="font-weight:800;color:#4ade80">Trip complete</div><div class="d" style="margin:4px 0 10px">Every flight has landed.</div><button class="go" id="rmtrip" style="background:#22305a;color:#dfe7ff">Remove trip</button></div>':'')||(FOL?'<div class="empty">No flights in this shared trip right now.</div>':'<div class="empty">No trip yet.<br><a href="#" id="kgo" style="color:#9db4ff">Build your trip in Settings \u2699</a></div>');
   {const kp=ymd(0),w0=watch.length;watch=watch.filter(x=>x.date>=kp);if(watch.length!==w0)sv('watch',watch);
    document.querySelectorAll('#wtog [data-wm]').forEach(b=>{const on=+b.dataset.wm===wmode;b.style.background=on?'#26335a':'transparent';b.style.color=on?'#fff':'var(--mute)';b.style.boxShadow=on?'inset 0 0 0 1px #2b4fff':'none'});
    const ab=$('addf');if(ab&&!ab.dataset.busy)ab.textContent=wmode?'+ Watch this flight':'+ Add flight';
-   const wt=x=>{const L=legsOf(x),l=L&&L[0];if(!l)return tm(x.dep)+' \u2192 '+tm(x.arr);if(l.in_a)return 'Landed '+tm(l.in_a);if(l.out_a)return 'Departed '+tm(l.out_a)+' \u00b7 lands '+tm(l.in_e||l.in_s);return 'Departs '+tm(l.out_e||l.out_s)+' \u00b7 arrives '+tm(l.in_e||l.in_s)};
+   const wt=x=>{const L=legsOf(x),l=L&&L[0];if(!l)return tm(x.dep,x.o)+' \u2192 '+tm(x.arr,x.d);if(l.in_a)return 'Landed '+tm(l.in_a,l.to);if(l.out_a)return 'Departed '+tm(l.out_a,l.from)+' \u00b7 lands '+tm(l.in_e||l.in_s,l.to);return 'Departs '+tm(l.out_e||l.out_s,l.from)+' \u00b7 arrives '+tm(l.in_e||l.in_s,l.to)};
    const hd='<div style="display:flex;align-items:center;gap:8px;margin:14px 0 8px"><div class="lbl" style="margin:0">Also watching</div><div style="flex:1;height:1px;background:#26335a"></div></div>';
    $('wsec').innerHTML=watch.length?hd+watch.map((x,wi)=>{const s=fst({L:legsOf(x)}),fk='w'+fkey(x),op=foldOpen[fk];
      return `<div class="row" style="display:block;padding:0;overflow:hidden;border-left:4px solid #64748b"><div data-fold="${fk}" style="display:flex;align-items:center;gap:10px;padding:9px 12px;cursor:pointer"><div style="flex:1;min-width:0"><div style="font-size:15px;font-weight:800">${x.c} ${x.n} <span style="font-weight:600;color:var(--mute);font-size:13px">${x.o} \u2192 ${x.d}${x.date!==ymd(0)?' \u00b7 '+dn(x.date):''}</span></div><div class="d">${wt(x)}</div></div>${s[0]?`<span style="font-size:12px;font-weight:700;color:${s[1]}">${s[0]}</span>`:''}<button class="x" data-wdel="${wi}" aria-label="Stop watching">\u00d7</button></div>${op?`<div style="padding:4px 14px 12px;border-top:1px solid #26335a">${detail(x.c,x.n,x.date,x.o,x.d)}${links(x.c,x.n,x.o,x.d,x.date)}</div>`:''}</div>`}).join('')+'<div class="note" style="margin:0 0 10px">Separate from your trip. Not shared. Updates only when you tap Refresh. FAA alerts cover these airports too.</div>':'';
@@ -461,13 +475,13 @@ function wxState(code,ll,when){const t=Math.max(Date.now(),Date.parse(when)||Dat
         return {txt:d.txt+(tmp?'; at times '+tmp.txt:''),bad:d.bad||!!tmp,src:'NOAA'}}}}
   const h=wxAt(code,ll,when);return {html:h,bad:/#fbbf24/.test(h),src:(c&&(c.err||c.f===null||c.f))?'Open-Meteo':'',wait:!c}}
 function wxLine(code,ll,when){const s2=wxState(code,ll,when);return s2.html!=null?s2.html:`<span style="color:${s2.bad?'#fbbf24':'#dfe7ff'}">${s2.txt}</span>`}
-function fxRows(l){const hr=s=>{const d=new Date(s);return isNaN(d)?'now':d.toLocaleTimeString([], {hour:'numeric'})};
+function fxRows(l){const hr=(s,c)=>{const d=new Date(s);if(isNaN(d))return 'now';d.setUTCMinutes(0);return atm(d,c).replace(':00','')};
   const a=l.out_a?null:(l.out_e||l.out_s),b=l.in_a?null:(l.in_e||l.in_s);const sa=wxState(l.from,l.fll,a),sb=wxState(l.to,l.tll,b);
   const src=(sa.src==='NOAA'||sb.src==='NOAA')?'NOAA':'';
-  return `<div class="inb"><b>Airport forecast${src?' ('+src+')':''}</b><br>${l.from||'?'} ${a&&Date.parse(a)>Date.now()?hr(a):'now'}: ${wxLine(l.from,l.fll,a)}<br>${l.to||'?'} ${b&&Date.parse(b)>Date.now()?hr(b):'now'}: ${wxLine(l.to,l.tll,b)}</div>`}
-function wxRows(l){const hr=s=>{const d=new Date(s);return isNaN(d)?'now':d.toLocaleTimeString([], {hour:'numeric'})};
+  return `<div class="inb"><b>Airport forecast${src?' ('+src+')':''}</b><br>${l.from||'?'} ${a&&Date.parse(a)>Date.now()?hr(a,l.from):'now'}: ${wxLine(l.from,l.fll,a)}<br>${l.to||'?'} ${b&&Date.parse(b)>Date.now()?hr(b,l.to):'now'}: ${wxLine(l.to,l.tll,b)}</div>`}
+function wxRows(l){const hr=(s,c)=>{const d=new Date(s);if(isNaN(d))return 'now';d.setUTCMinutes(0);return atm(d,c).replace(':00','')};
   const a=l.out_a?null:(l.out_e||l.out_s),b=l.in_a?null:(l.in_e||l.in_s);
-  return `<div class="inb"><b>Weather</b><br>${l.from||'?'} ${a&&Date.parse(a)>Date.now()?'at '+hr(a):'now'}: ${wxAt(l.from,l.fll,a)}<br>${l.to||'?'} ${b&&Date.parse(b)>Date.now()?'at '+hr(b):'now'}: ${wxAt(l.to,l.tll,b)}</div>`}
+  return `<div class="inb"><b>Weather</b><br>${l.from||'?'} ${a&&Date.parse(a)>Date.now()?'at '+hr(a,l.from):'now'}: ${wxAt(l.from,l.fll,a)}<br>${l.to||'?'} ${b&&Date.parse(b)>Date.now()?'at '+hr(b,l.to):'now'}: ${wxAt(l.to,l.tll,b)}</div>`}
 const done=e=>e&&e.legs&&e.legs.length&&e.legs.every(l=>l.cancelled||(l.in_a&&Date.now()-Date.parse(l.in_a)>3*36e5));
 async function fetchFlight(x,force,manual){const k=x.c+x.n+'_'+x.date,prev=fdata.flights[k];
   if(done(prev))return;
@@ -535,11 +549,11 @@ function acLine(reg,l,hex){const k=reg.replace(/[^A-Za-z0-9]/g,'').toUpperCase()
 function inbRows(l){if(l.out_a||l.cancelled)return '';const g=l.guess,reg=l.reg||(g&&g.reg),hex=l.hex||(g&&g.hex);let h='';const W=t=>`<span style="color:#dfe7ff">${t}</span>`;
   if(g&&!(l.chain&&l.chain.length)){const due=Date.parse(g.in_e||g.in_s),lm=g.dep_delay>=900?Math.round(g.dep_delay/60):0,late=lm?` <span style="color:#fbbf24">(${lm} min late)</span>`:'';
     const gate=[g.gate_d&&'Gate '+GV(g.gate_d),g.term_d&&'Terminal '+TV(g.term_d)].filter(Boolean).join(', ');let st;
-    if(g.in_a)st=PC('land','landed '+tm(g.in_a));
-    else if(g.out_a)st=`${PC('air','in the air')} \u00b7 lands ${tm(g.in_e||g.in_s)}${late}`;
-    else if(inbDone(g))st=PC('land','landed '+tm(g.in_e||g.in_s)+' est.');
-    else if(due&&Date.now()>due+5*6e4)st=`due ${tm(g.in_e||g.in_s)} \u00b7 <span style="color:#fbbf24">no update yet</span>`;
-    else st=`${PC('wait','not departed')} \u00b7 due ${tm(g.in_e||g.in_s)}${late}`;
+    if(g.in_a)st=PC('land','landed '+tm(g.in_a,g.to));
+    else if(g.out_a)st=`${PC('air','in the air')} \u00b7 lands ${tm(g.in_e||g.in_s,g.to)}${late}`;
+    else if(inbDone(g))st=PC('land','landed '+tm(g.in_e||g.in_s,g.to)+' est.');
+    else if(due&&Date.now()>due+5*6e4)st=`due ${tm(g.in_e||g.in_s,g.to)} \u00b7 <span style="color:#fbbf24">no update yet</span>`;
+    else st=`${PC('wait','not departed')} \u00b7 due ${tm(g.in_e||g.in_s,g.to)}${late}`;
     h+=`<b>Inbound plane</b>${g.sure?'':' <span style="font-weight:400">(estimate)</span>'}<br>${W(g.ident.replace(/^([A-Z0-9]{2})(\d)/,'$1 $2'))} from ${g.from||'?'} \u00b7 ${st}${gate?'<br>'+(g.in_a?'At ':'Arrives ')+gate:''}<br>`}
   if(reg&&!inbDone(g))h+=acLine(reg,l,hex);
   return h?`<div class="inb">${h}</div>`:''}
@@ -572,6 +586,53 @@ function shareUi(){const fb=$('folb'),sb=$('shb');if(!fb)return;
   const can=!FOL&&!!ocode&&saved.length,on=!!lsg('shared');$('shr').hidden=!can;$('shr').textContent=on?'Sharing \u2713':'Share';$('shr').style.color=on?'#4ade80':'';
   if(!can)sb.innerHTML='';else if(!$('shn'))sb.innerHTML='<div class="note" id="shn" style="margin:0 0 10px"></div>';
   if(can&&on&&!$('shx'))$('shn').innerHTML='Trip is shared. <a href="#" id="shx" style="color:#9db4ff">Stop sharing</a>'}
+const LVD={};
+const liveOn=l=>!!(l&&l.reg&&!l.cancelled&&l.from&&l.to&&Date.now()>Date.parse(l.out_e||l.out_s)-5*36e5&&!(l.in_a&&Date.now()>Date.parse(l.in_a)+40*6e4));
+async function liveLoad(){if(FOL||!(ocode||uid)||blocked)return;let ch=false;for(const x of saved){const L=legsOf(x),l=L&&L[0];if(!liveOn(l))continue;const a=APLL[l.from],b=APLL[l.to];if(!a||!b)continue;
+    try{const j=await rcall('/live',{reg:l.reg,o:l.from,d:l.to,olat:a[0],olon:a[1],dlat:b[0],dlon:b[1],ooff:OFF[l.from]||0,doff:OFF[l.to]||0,dep:Date.parse(l.out_s),arr:Date.parse(l.in_s),nm:x.c+' '+x.n});LVD[fkey(x)]=j;ch=true}catch(e){}}
+  if(ch)fl()}
+
+const miDist=(a,b,c,d)=>{const x=(d-b)*Math.PI/180*Math.cos((a+c)/2*Math.PI/180),y=(c-a)*Math.PI/180;return Math.sqrt(x*x+y*y)*3959};
+const nearAp=(la,lo)=>{let best=null,bd=1e9;for(const c in APLL){const d=miDist(la,lo,APLL[c][0],APLL[c][1]);if(d<bd){bd=d;best=c}}return bd<8?best:null};
+// one flight's "Live from the plane" timeline. Green time = reported. Grey time + est. = estimate. Otherwise Not reporting / not yet.
+function liveBlock(x,l){const v=LVD[fkey(x)];if(!v||FOL)return '';const ev=v.ev||{},p=v.last,g=l.guess,now=Date.now(),T=s=>s?(typeof s==='number'?s:Date.parse(s)):0,G='#4ade80',MU='var(--mute)';
+  let CUR=l.from;const fmt=t=>atm(new Date(t),CUR);
+  const row=(st,title,t,opt)=>{opt=opt||{};const c=st==='known'?G:st==='now'?'#60a5fa':'#3a4670';
+    const dot=`<div style="flex:0 0 12px;height:12px;border-radius:50%;margin-top:4px;box-sizing:border-box;${st==='known'||st==='now'?'background:'+c:'border:2px '+(st==='none'?'dashed':'solid')+' '+c}${st==='now'?';box-shadow:0 0 0 4px '+c+'33':''}"></div>`;
+    const tt=t?(st==='known'?` <span style="font-weight:700;color:${G}">${fmt(t)}</span>`:` <span style="font-weight:600;color:${MU}">${fmt(t)} <span style="font-size:11px;color:#fbbf24">est.</span></span>`):'';
+    const right=st==='known'||st==='now'||t?'':st==='none'?'<span style="font-size:11px;color:#7f8bb0;white-space:nowrap">Not reporting</span>':`<span style="font-size:11px;color:${MU}">not yet</span>`;
+    return `<div style="display:flex;gap:10px;align-items:flex-start">${dot}<div style="flex:1"><div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><span style="font-size:14px;font-weight:${st==='now'?800:600};color:${st==='known'||st==='now'?'var(--tx)':MU}">${title}${tt}</span>${right}</div>${opt.sub?`<div style="font-size:12px;color:${MU}">${opt.sub}</div>`:''}</div></div>`};
+  // known time, else estimate, else nothing
+  const ev1=(title,known,est,past,opt)=>known?row('known',title,known,opt):est?row(past?'none':'wait',title,est,opt):row(past?'none':'wait',title,0,opt);
+  const grp=(t,sub,c)=>`<div style="display:flex;align-items:center;gap:8px;margin:2px 0 -2px"><span style="font-size:10px;font-weight:800;letter-spacing:.7px;text-transform:uppercase;color:${c||'#93a0c4'};white-space:nowrap">${t}</span><span style="font-size:11px;color:${MU};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${sub}</span><span style="flex:1;height:1px;background:#34467a"></span></div>`;
+  const R=[],gone=!!(ev.off||l.out_a),air=p&&!p.g&&now-p.t<4*6e4,onGround=p&&p.g&&now-p.t<4*6e4;
+  if(g&&g.from){const inOff=ev.in_off||T(g.out_a),inLand=ev.in_land||T(g.in_a),landEst=T(g.in_e||g.in_s);
+    R.push(grp('Inbound flight',[g.ident,g.from+' \u2192 '+l.from,l.reg].filter(Boolean).join(' \u00b7 ')));
+    CUR=g.from;R.push(ev1('Took off from '+g.from,inOff,T(g.out_e||g.out_s),!!inLand||gone));
+    CUR=l.from;R.push(ev1('Landed at '+l.from,inLand,landEst,gone||!!ev.in_park));
+    R.push(ev1('Parked at the gate since',ev.in_park,(inLand||landEst)?(inLand||landEst)+8*6e4:0,gone||!!ev.push));
+    R.push(grp('Your flight',x.c+' '+x.n+' \u00b7 '+l.from+' \u2192 '+l.to,'#60a5fa'))}
+  const pushK=ev.push||(l.out_a&&!ev.off?T(l.out_a):0)||(l.out_a?T(l.out_a):0),pushEst=T(l.out_e||l.out_s);
+  R.push(ev1('Pushed back',pushK,pushEst,gone));
+  if(!gone&&ev.push&&onGround)R.push(row('now','Taxiing to the runway',0,{sub:p.gs>1?'Moving at '+Math.round(p.gs*1.15)+' mph':'Stopped'}));
+  else if(gone&&!ev.push)R.push(row('none','Taxi to the runway',0));
+  const offEst=(pushK||pushEst)+18*6e4;R.push(ev1('Took off from '+l.from,ev.off,gone?0:offEst,gone));
+  const landK=ev.land||T(l.in_a);let landEst=T(l.in_e||l.in_s),lsub='',togo=null,tta=null;
+  if(air&&!landK&&APLL[l.to]){togo=miDist(p.lat,p.lon,APLL[l.to][0],APLL[l.to][1]);if(p.gs>120){tta=togo/(p.gs*1.15)*60+6;const pe=now+tta*6e4;if(landEst&&Math.abs(pe-landEst)>=3*6e4)lsub='Was '+atm(new Date(landEst),l.to)+'. Updated from the plane\u2019s position.';landEst=pe}}
+  if(air&&!landK&&!ev.div)R.push(row('now','In the air',0,{sub:'Last heard '+(now-p.t<9e4?'under a minute':Math.round((now-p.t)/6e4)+' min')+' ago'}));
+  CUR=l.to;if(ev.div){const dc=nearAp(ev.div.lat,ev.div.lon);R.push(`<div style="display:flex;gap:10px;align-items:flex-start"><div style="flex:0 0 12px;height:12px;border-radius:50%;margin-top:4px;background:#ff6b6b"></div><div style="flex:1"><span style="font-size:14px;font-weight:800;color:#ff6b6b">Landed at ${dc||'another airport'}, not ${l.to} <span style="color:${G}">${fmt(ev.div.t)}</span></span></div></div>`)}
+  else{R.push(ev1('Landing at '+l.to,landK,landEst,false,lsub?{sub:lsub}:null));
+    if(landK&&!ev.gate&&onGround)R.push(row('now','Taxiing to the gate',0,{sub:p.gs>1?'Moving at '+Math.round(p.gs*1.15)+' mph':'Stopped'}));
+    R.push(ev1('At the gate in '+l.to,ev.gate,(landK||landEst)?(landK||landEst)+8*6e4:0,false))}
+  const cell=(a,b)=>`<div><div style="font-size:11px;color:${MU};text-transform:uppercase">${a}</div><div style="font-size:17px;font-weight:800">${b}</div></div>`;
+  const stats=air&&!landK&&!ev.div?`<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px 8px;margin-top:12px;padding-top:12px;border-top:1px solid #26335a;text-align:center">${cell('Altitude',p.alt.toLocaleString()+' ft')}${cell('Speed',Math.round(p.gs*1.15)+' mph')}${cell('To go',togo!=null?Math.round(togo)+' mi':'--')}${cell('Time to arrival',tta!=null?mins(Math.max(1,Math.round(tta)))+' <span style="font-size:11px;font-weight:600;color:#fbbf24">est.</span>':'--')}</div>`:'';
+  const quiet=!p&&!Object.keys(ev).length?`<div style="font-size:12px;color:#7f8bb0;margin-top:8px">This aircraft is not reporting its position right now.</div>`:'';
+  return `<div style="border-top:1px solid #26335a;margin-top:12px;padding-top:12px"><div class="lbl" style="margin:0 0 8px">Live from the plane</div><div style="display:flex;flex-direction:column;gap:11px">${R.join('')}</div>${stats}${quiet}</div>`}
+function liveBanner(){const b=$('liveb');if(!b)return;let h='';if(!FOL)for(const x of saved){const v=LVD[fkey(x)],L=legsOf(x),l=L&&L[0];if(!v||!l)continue;const ev=v.ev||{},nm=x.c+' '+x.n,f=(t,c)=>atm(new Date(t),c);
+    const tag=c=>`<span style="font-size:10px;font-weight:800;letter-spacing:.6px;color:${c};border:1px solid ${c};border-radius:6px;padding:1px 6px;margin-left:6px">LIVE</span>`;
+    if(ev.div){const dc=nearAp(ev.div.lat,ev.div.lon);h+=`<div class="row" style="display:block;border:1px solid #ff6b6b;background:#ff6b6b14"><div style="font-weight:800;color:#ff6b6b">${nm} is diverting ${tag('#ff6b6b')}</div><div style="font-size:13px;color:#dfe7ff;margin-top:2px">Planned for ${l.to}. The plane landed at ${dc||'another airport'} at ${f(ev.div.t,dc||l.to)}.</div></div>`}
+    else if(ev.push&&!ev.off&&Date.now()-ev.push<45*6e4)h+=`<div class="row" style="display:block;border:1px solid #60a5fa;background:#60a5fa18"><div style="font-weight:800;color:#60a5fa">${nm} pushed back ${tag('#60a5fa')}</div><div style="font-size:13px;color:#dfe7ff;margin-top:2px">Left ${l.gate_o?'gate '+esc(String(l.gate_o)):'the gate'} at ${l.from}, ${f(ev.push,l.from)}.${v.last&&v.last.g&&v.last.gs>1?' Taxiing now.':''}</div></div>`}
+  b.innerHTML=h}
 const foldOpen={};
 document.addEventListener('click',e=>{const b=e.target;if(b.id!=='rmtrip')return;if(!b.dataset.arm){b.dataset.arm='1';b.textContent='Tap again to remove';b.style.background='#c4271f';b.style.color='#fff';return}
   saved=[];trip=null;fdata.flights={};rdata.routes={};rsel=null;lastq=null;sv('trip',null);sv('flights',saved);sv('fcache',{});sv('rcache',{});lss('shared','');$('trsub').textContent='One flight or several legs';fl();showRes()});
@@ -630,7 +691,7 @@ function stopsOf(){const o=ordered(),st=[];o.forEach((q,i)=>{const L=q.L,f=L?L[0
     st.push({code:to,role:'Destination',t:la?(la.in_a||la.in_e||la.in_s):q.x.arr,leg:q})});
   st.forEach((x,i)=>{if(i>0&&i<st.length-1)x.role='Connection'});if(trip&&st.length&&st[st.length-1].code!==trip.d)st[st.length-1].role='Connection';return st}
 function tripPath(){const st=stopsOf();if(!st.length)return '';const CM=conns(),o=ordered();
-  const cell=(x,i)=>{const w=apLv(x.code),col=w?LC[LV[w.kind]]:'#4ade80';let sub=tm(x.t);
+  const cell=(x,i)=>{const w=apLv(x.code),col=w?LC[LV[w.kind]]:'#4ade80';let sub=tm(x.t,x.code);
     if(x.role==='Connection'&&i<st.length-1){const cn=CM[fkey(o[i-1].x)];if(cn)sub=mins(cn.cur)}
     return `<div style="text-align:center;flex:0 0 auto"><div style="font-size:20px;font-weight:800;color:${col}">${x.code||'?'}</div><div style="font-size:10px;color:var(--mute);text-transform:uppercase;letter-spacing:.5px">${x.role}</div><div style="font-size:12px;color:#dfe7ff;font-weight:600">${sub}</div></div>`};
   const link=q=>{const L=q.L,l=L&&L[0],late=l&&!l.out_a&&(l.dep_delay||0)>=900;return `<div style="flex:1;text-align:center;padding:0 4px;min-width:0"><div style="font-size:11px;color:var(--mute);white-space:nowrap">${q.x.c} ${q.x.n}</div><div style="height:2px;background:${l&&l.cancelled?'#ff6b6b':late?'#fbbf24':L?'#4ade80':'#4a5a85'};border-radius:2px;margin-top:4px"></div></div>`};
@@ -640,7 +701,7 @@ function tripPath(){const st=stopsOf();if(!st.length)return '';const CM=conns(),
 function tripSoFar(){const o=ordered();if(!o.length)return '';const CM=conns(),st=stopsOf().map(x=>x.code),sp='<span style="color:#4a5a85"> \u203a </span>';
   return '<div class="lbl" style="margin-top:0">Your trip</div>'+(st.length?`<div class="row" style="display:block;text-align:center;font-size:17px;font-weight:800;padding:10px 12px">${st.map((c,i)=>i&&i<st.length-1?`<span style="color:var(--mute)">${c}</span>`:c).join(sp)} <span style="font-size:12px;font-weight:600;color:#4ade80">&nbsp;${o.length} ${o.length===1?'flight':'flights'}</span></div>`:'')
    +o.map((q,i)=>{const L=q.L,f=L?L[0]:null,la=L?L[L.length-1]:null,cn=CM[fkey(q.x)];
-    return `<div class="row" style="padding:9px 12px"><div class="d" style="width:14px;font-weight:700">${i+1}</div><div class="m"><div class="n">${q.x.c} ${q.x.n} \u00b7 ${(f?f.from:q.x.o)||'?'} \u2192 ${(la?la.to:q.x.d)||'?'}</div><div class="d">${tm(f?f.out_e||f.out_s:q.x.dep)} \u2192 ${tm(la?la.in_e||la.in_s:q.x.arr)}</div></div><button class="x" data-del="${q.i}" aria-label="Remove">\u00d7</button></div>`+(cn&&i<o.length-1?`<div style="display:flex;align-items:center;gap:8px;padding:0 6px 10px"><div style="flex:1;height:1px;background:#34467a"></div><div style="font-size:12px;font-weight:700;color:${cn.cur<30?'#ff6b6b':cn.cur<45?'#fb923c':'#4ade80'}">Connection at ${cn.at} \u00b7 ${cn.cur<0?'missed':mins(cn.cur)}</div><div style="flex:1;height:1px;background:#34467a"></div></div>`:'')}).join('')
+    return `<div class="row" style="padding:9px 12px"><div class="d" style="width:14px;font-weight:700">${i+1}</div><div class="m"><div class="n">${q.x.c} ${q.x.n} \u00b7 ${(f?f.from:q.x.o)||'?'} \u2192 ${(la?la.to:q.x.d)||'?'}</div><div class="d">${tm(f?f.out_e||f.out_s:q.x.dep,q.x.o)} \u2192 ${tm(la?la.in_e||la.in_s:q.x.arr,la?la.to:q.x.d)}</div></div><button class="x" data-del="${q.i}" aria-label="Remove">\u00d7</button></div>`+(cn&&i<o.length-1?`<div style="display:flex;align-items:center;gap:8px;padding:0 6px 10px"><div style="flex:1;height:1px;background:#34467a"></div><div style="font-size:12px;font-weight:700;color:${cn.cur<30?'#ff6b6b':cn.cur<45?'#fb923c':'#4ade80'}">Connection at ${cn.at} \u00b7 ${cn.cur<0?'missed':mins(cn.cur)}</div><div style="flex:1;height:1px;background:#34467a"></div></div>`:'')}).join('')
    +(trip?`<div class="note" style="margin:6px 0 0;color:${tripDone()?'#4ade80':'#fb923c'}">${tripDone()?'Trip: '+trip.o+' to '+trip.d+'. <a href="#" id="gotr" style="color:#9db4ff">Open Trip \u203a</a>'+(trip.auto?'<br><span style="color:var(--mute)">Add another flight above and the trip grows.</span>':''):legEnd(o[o.length-1])+' is a connection. Add the next flight to '+trip.d+'.'}</div>`:'')}
 const isT=(c,n,date)=>saved.some(x=>x.c===c&&x.n===n&&x.date===date);
 function showRes(){if(rsel){showRoute();return}if(!lastq||isT(lastq.c,lastq.n,lastq.date)){lastq=null;$('res').innerHTML='';return}const q=lastq;
@@ -648,18 +709,18 @@ function showRes(){if(rsel){showRoute();return}if(!lastq||isT(lastq.c,lastq.n,la
 async function loadFlights(force,withWatch){if(busy)return;busy=true;const b=$('frf');if(b)b.textContent='\u21bb Updating\u2026';
   try{const keep=ymd(-1);Object.keys(fdata.flights).forEach(k=>{if(k.split('_')[1]<keep)delete fdata.flights[k]});
     if(live())for(const x of (withWatch?saved.concat(watch):saved)){if(x.date===ymd(0)||x.date===ymd(1)||x.date===ymd(2))await fetchFlight(x,force===true,!!withWatch)}}catch(e){}
-  busy=false;if(b)b.textContent='\u21bb Refresh';fl();showRes();keyUi();const ts=$('trsub');if(ts&&live()&&saved.length){const bad=saved.some(x=>{const e=fdata.flights[x.c+x.n+'_'+x.date];return e&&(e.warn||e.error)});ts.textContent=(bad?'Update failed ':'Updated ')+new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});ts.style.color=bad?'#ff8a8a':''}}
+  busy=false;if(b)b.textContent='\u21bb Refresh';fl();showRes();keyUi();liveLoad();const ts=$('trsub');if(ts&&live()&&saved.length){const bad=saved.some(x=>{const e=fdata.flights[x.c+x.n+'_'+x.date];return e&&(e.warn||e.error)});ts.textContent=(bad?'Update failed ':'Updated ')+new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});ts.style.color=bad?'#ff8a8a':''}}
 function showRoute(){const {o,d,date}=rsel;const e=rdata&&rdata.routes&&rdata.routes[o+'-'+d+'_'+date];const ll=lastLeg(),prevArr=ll&&legEnd(ll)===o?(ll.L?arrT(ll.L[ll.L.length-1]):Date.parse(ll.x.arr)):null;
   const fa=`https://www.flightaware.com/live/findflight?origin=K${o}&destination=K${d}`;
   let h=`<div class="row" style="display:block"><div class="c" style="width:auto">${o} → ${d}</div><div class="d">${dn(date,1)} </div>`;
   if(!e)h+=`<div class="note">${live()?'Searching\u2026':emsg('nokey')}</div>`
   else if(e.error)h+=`<div class="note">${e.error}</div>`;
   else if(!e.flights.length)h+=`<div class="note">No flights found. Checked ${tm(e.checked)}.</div>`;
-  else h+=(prevArr?`<div class="note">Flights leaving after you land at ${tm(new Date(prevArr).toISOString())}</div>`:'')+e.flights.filter(f=>!prevArr||Date.parse(f.out_e||f.out_s)-prevArr>=20*6e4||(f.ident&&isT(f.ident.slice(0,2),f.ident.slice(2),date))).map(f=>{const m=(f.ident||'').match(/^([A-Z0-9]{2})(\d{1,4})$/);const [t,bg,fg]=stat(f);const gap=prevArr?Math.round((Date.parse(f.out_e||f.out_s)-prevArr)/6e4):null;
-    const on=m&&isT(m[1],m[2],date);return `<div class="leg" ${m?`data-tk="${m[1]}|${m[2]}|${o}|${d}|${date}|${f.out_e||f.out_s||''}|${f.in_e||f.in_s||''}"`:''} style="cursor:pointer"><div style="display:flex;justify-content:space-between;align-items:center"><div class="rt"><span style="color:${on?'#fbbf24':'#4a5a85'}">${on?'\u2605':'\u2606'}</span> ${f.ident}</div><span class="pill" style="background:${bg};color:${fg}">${t}</span></div><div class="inb">${tm(f.out_a||f.out_e||f.out_s)} → ${tm(f.in_a||f.in_e||f.in_s)}${f.gate_o?' · Gate '+GV(f.gate_o):''}${f.type?' · '+f.type:''}${gap!=null?`<br><span style="color:${gap<45?'#fb923c':'#dfe7ff'}">${mins(gap)} connection</span>`:''}</div></div>`}).join('')+`<div class="note">Tap \u2606 to add a flight to your trip. Checked ${tm(e.checked)}</div>`;
+  else h+=(prevArr?`<div class="note">Flights leaving after you land at ${tm(new Date(prevArr).toISOString(),o)}</div>`:'')+e.flights.filter(f=>!prevArr||Date.parse(f.out_e||f.out_s)-prevArr>=20*6e4||(f.ident&&isT(f.ident.slice(0,2),f.ident.slice(2),date))).map(f=>{const m=(f.ident||'').match(/^([A-Z0-9]{2})(\d{1,4})$/);const [t,bg,fg]=stat(f);const gap=prevArr?Math.round((Date.parse(f.out_e||f.out_s)-prevArr)/6e4):null;
+    const on=m&&isT(m[1],m[2],date);return `<div class="leg" ${m?`data-tk="${m[1]}|${m[2]}|${o}|${d}|${date}|${f.out_e||f.out_s||''}|${f.in_e||f.in_s||''}"`:''} style="cursor:pointer"><div style="display:flex;justify-content:space-between;align-items:center"><div class="rt"><span style="color:${on?'#fbbf24':'#4a5a85'}">${on?'\u2605':'\u2606'}</span> ${f.ident}</div><span class="pill" style="background:${bg};color:${fg}">${t}</span></div><div class="inb">${tm(f.out_a||f.out_e||f.out_s,f.from)} → ${tm(f.in_a||f.in_e||f.in_s,f.to)}${f.gate_o?' · Gate '+GV(f.gate_o):''}${f.type?' · '+f.type:''}${gap!=null?`<br><span style="color:${gap<45?'#fb923c':'#dfe7ff'}">${mins(gap)} connection</span>`:''}</div></div>`}).join('')+`<div class="note">Tap \u2606 to add a flight to your trip. Checked ${tm(e.checked)}</div>`;
   h+=`<div class="lk"><a target="_blank" rel="noopener" href="${fa}">FlightAware route</a><a target="_blank" rel="noopener" href="https://www.flightaware.com/live/airport/K${o}/departures">${o} departures</a></div></div>`;
   $('res').innerHTML=h}
-const tm=s=>{if(!s)return '--';const d=new Date(s);return isNaN(d)?'--':d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})};
+const tm=(s,c)=>{if(!s)return '--';return atm(s,c)||'--'};
 function stat(l){if(l.cancelled)return['Cancelled','#c4271f','#fff'];if(l.diverted)return['Diverted','#c4271f','#fff'];
   if(l.out_a&&l.in_a)return['Landed','#1f7a3a','#fff'];if(l.out_a)return['En route','#2b4fff','#fff'];
   const m=Math.round((l.dep_delay||0)/60);if(m>=15)return['Delayed '+m+' min','#b85c00','#fff'];return['On time','#1f7a3a','#fff']}
@@ -675,7 +736,7 @@ function conns(){const o=ordered().filter(q=>q.L),out={};for(let k=0;k<o.length-
 const mins=m=>m>=60?Math.floor(m/60)+' h '+(m%60)+' min':m+' min';
 function connBox(c){if(!c||c.done)return '';const col=c.cur<30?'#ff6b6b':c.cur<c.orig-10?'#fb923c':'#4ade80';
   const t=(l,w)=>[l['term_'+w]&&'Terminal '+TV(l['term_'+w]),l['gate_'+w]&&'Gate '+GV(l['gate_'+w])].filter(Boolean).join(', ');
-  return `<div class="row" style="display:block;border:1px solid ${col};font-size:13px;line-height:1.5"><b style="color:${col}">Connection at ${c.at}: ${c.cur<0?'missed by '+mins(-c.cur):mins(c.cur)+' now'}</b> \u00b7 originally ${mins(c.orig)}<br><span style="color:#a6b3d6">${c.A.c} ${c.A.n} lands ${tm(c.la.in_a||c.la.in_e||c.la.in_s)}${t(c.la,'d')?' at '+t(c.la,'d'):''} \u00b7 ${c.B.c} ${c.B.n} leaves ${tm(c.lb.out_e||c.lb.out_s)}${t(c.lb,'o')?' from '+t(c.lb,'o'):''}</span></div>`}
+  return `<div class="row" style="display:block;border:1px solid ${col};font-size:13px;line-height:1.5"><b style="color:${col}">Connection at ${c.at}: ${c.cur<0?'missed by '+mins(-c.cur):mins(c.cur)+' now'}</b> \u00b7 originally ${mins(c.orig)}<br><span style="color:#a6b3d6">${c.A.c} ${c.A.n} lands ${tm(c.la.in_a||c.la.in_e||c.la.in_s,c.la.to)}${t(c.la,'d')?' at '+t(c.la,'d'):''} \u00b7 ${c.B.c} ${c.B.n} leaves ${tm(c.lb.out_e||c.lb.out_s,c.lb.from)}${t(c.lb,'o')?' from '+t(c.lb,'o'):''}</span></div>`}
 function riskOf(x,l,cmap){const f=[],add=(lv,t)=>f.push({lv,t});const k=fkey(x);
   if(l.in_a)return null;
   if(l.cancelled)add(3,'this flight is cancelled');if(l.diverted)add(3,'this flight is diverting');
@@ -712,11 +773,11 @@ function bkRows(x,l,i){const id=fkey(x)+'|'+i;if(!bkOpen[id])return '';if(bkBusy
   const R=(o,d)=>rdata.routes[o+'-'+d+'_'+x.date],main=R(l.from,l.to);if(!main)return '<div class="inb"><b>Backup flights</b><br>Tap the chip again to search.</div>';if(main.error)return `<div class="inb"><b>Backup flights</b><br>${main.error}</div>`;
   const cn=conns()[fkey(x)],fin=cn?(legsOf(cn.B)||[]).slice(-1)[0]:null,nextDep=cn?depT(cn.lb):null,my=Date.parse(l.out_s),now=Date.now(),me=x.c+x.n;
   const gate=f=>[f.term_o&&'Terminal '+TV(f.term_o),f.gate_o&&'Gate '+GV(f.gate_o)].filter(Boolean).join(', ');
-  const row=(f,note,best)=>{const [t,bg,fg]=stat(f);return `<div class="leg" style="margin-top:8px;padding-top:8px"><div style="display:flex;justify-content:space-between;align-items:center"><div class="rt" style="font-size:17px">${f.ident}${best?' <span style="font-size:11px;color:#4ade80">best fit</span>':''}</div><span class="pill" style="background:${bg};color:${fg}">${t}</span></div><div class="inb" style="margin-top:2px">${tm(f.out_e||f.out_s)} \u2192 ${tm(f.in_e||f.in_s)}${gate(f)?' \u00b7 '+gate(f):''}${f.term_d?' \u00b7 arrives Terminal '+TV(f.term_d):''}${note?'<br>'+note:''}${f.ident.slice(0,2)!==x.c?'<br>Different airline, needs a new ticket':''}</div></div>`};
+  const row=(f,note,best)=>{const [t,bg,fg]=stat(f);return `<div class="leg" style="margin-top:8px;padding-top:8px"><div style="display:flex;justify-content:space-between;align-items:center"><div class="rt" style="font-size:17px">${f.ident}${best?' <span style="font-size:11px;color:#4ade80">best fit</span>':''}</div><span class="pill" style="background:${bg};color:${fg}">${t}</span></div><div class="inb" style="margin-top:2px">${tm(f.out_e||f.out_s,f.from)} \u2192 ${tm(f.in_e||f.in_s,f.to)}${gate(f)?' \u00b7 '+gate(f):''}${f.term_d?' \u00b7 arrives Terminal '+TV(f.term_d):''}${note?'<br>'+note:''}${f.ident.slice(0,2)!==x.c?'<br>Different airline, needs a new ticket':''}</div></div>`};
   const live=(main.flights||[]).filter(f=>f.ident!==me&&!f.cancelled&&!f.out_a&&Date.parse(f.out_e||f.out_s)>now);
   const onward=fin?((R(l.to,fin.to)||{}).flights||[]).filter(f=>!f.cancelled&&!f.out_a):[];
   const note=f=>{if(!cn)return '';const a=Date.parse(f.in_e||f.in_s),gap=Math.round((nextDep-a)/6e4);if(gap>=30)return 'Connection to '+cn.B.c+' '+cn.B.n+' would be '+mins(gap);
-    const nx=onward.filter(q=>Date.parse(q.out_e||q.out_s)-a>=40*6e4).sort((p,q)=>Date.parse(p.out_s)-Date.parse(q.out_s))[0];return 'Misses '+cn.B.c+' '+cn.B.n+'.'+(nx?' Next '+l.to+'\u2192'+fin.to+': '+nx.ident+' at '+tm(nx.out_e||nx.out_s)+(nx.gate_o?', Gate '+GV(nx.gate_o):''):'')};
+    const nx=onward.filter(q=>Date.parse(q.out_e||q.out_s)-a>=40*6e4).sort((p,q)=>Date.parse(p.out_s)-Date.parse(q.out_s))[0];return 'Misses '+cn.B.c+' '+cn.B.n+'.'+(nx?' Next '+l.to+'\u2192'+fin.to+': '+nx.ident+' at '+tm(nx.out_e||nx.out_s,nx.from)+(nx.gate_o?', Gate '+GV(nx.gate_o):''):'')};
   const early=live.filter(f=>Date.parse(f.out_s)<my),late=live.filter(f=>Date.parse(f.out_s)>=my).slice(0,3);
   const okE=cn?early.filter(f=>(nextDep-Date.parse(f.in_e||f.in_s))/6e4>=60):early;const bestE=okE.filter(f=>f.ident.slice(0,2)===x.c).slice(-1)[0]||okE.slice(-1)[0];
   let h='<div class="inb" style="border-top:1px solid #26335a;margin-top:10px;padding-top:8px"><b>Backup flights</b> \u00b7 '+l.from+' \u2192 '+l.to+'</div>';
@@ -729,24 +790,24 @@ function bkRows(x,l,i){const id=fkey(x)+'|'+i;if(!bkOpen[id])return '';if(bkBusy
 // ---------- signal list: one row per thing that can go wrong ----------
 const SC={g:'#4ade80',y:'#fbbf24',o:'#fb923c',r:'#ff6b6b',n:'#4a5a85'},SN={y:'yellow',o:'orange',r:'red'};
 const sigRow=(c,label,main,detail)=>`<div style="display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid #26335a"><div style="width:10px;height:10px;border-radius:50%;background:${SC[c]};margin-top:5px;flex:0 0 10px"></div><div style="flex:0 0 62px;font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:.5px;padding-top:3px">${label}</div><div style="flex:1;min-width:0"><div style="font-size:14px;font-weight:600;color:#dfe7ff">${main}</div>${detail?`<div style="font-size:12px;color:var(--mute);line-height:1.45;margin-top:1px">${detail}</div>`:''}</div></div>`;
-function signals(x,l,cmap){const R=[],k=fkey(x),hr=t=>{const d=new Date(t);return isNaN(d)?'':d.toLocaleTimeString([], {hour:'numeric'})};
+function signals(x,l,cmap){const R=[],k=fkey(x),hr=(t,c)=>{const d=new Date(t);if(isNaN(d))return '';d.setUTCMinutes(0);return atm(d,c).replace(':00','')};
   // flight itself
   const dm=Math.round((l.dep_delay||0)/60);
   if(l.cancelled)R.push(['r','Flight','Cancelled','Open Backup flights to rebook']);else if(l.diverted)R.push(['r','Flight','Diverting','']);
-  else if(!l.out_a&&dm>=15)R.push([dm>=60?'o':'y','Flight','Departure '+dm+' min late','Was '+tm(l.out_s)+', now '+tm(l.out_e||l.out_s)]);
+  else if(!l.out_a&&dm>=15)R.push([dm>=60?'o':'y','Flight','Departure '+dm+' min late','Was '+tm(l.out_s,l.from)+', now '+tm(l.out_e||l.out_s,l.from)]);
   // plane
-  if(l.out_a){const nw=l.reg?acLine(l.reg,{from:l.to,fll:l.tll},l.hex):'';R.push(['g','Plane',PC('air','Flight in progress'),'Departed '+tm(l.out_a)+' \u00b7 lands '+tm(l.in_e||l.in_s)+(nw?'<br>'+nw:'')+([l.type,l.reg].filter(Boolean).length?'<br>'+[l.type,l.reg].filter(Boolean).join(' \u00b7 '):'')])}
+  if(l.out_a){const nw=l.reg?acLine(l.reg,{from:l.to,fll:l.tll},l.hex):'';R.push(['g','Plane',PC('air','Flight in progress'),'Departed '+tm(l.out_a,l.from)+' \u00b7 lands '+tm(l.in_e||l.in_s,l.to)+(nw?'<br>'+nw:'')+([l.type,l.reg].filter(Boolean).length?'<br>'+[l.type,l.reg].filter(Boolean).join(' \u00b7 '):'')])}
   else{const g=(l.chain&&l.chain[0])||l.guess,reg=l.reg||(g&&g.reg),hex=l.hex||(g&&g.hex),now=reg&&!(g&&g.in_a)?acLine(reg,l,hex):'';
     if(g){const id=g.ident.replace(/^([A-Z0-9]{2})(\d)/,'$1 $2'),due=Date.parse(g.in_e||g.in_s),turn=(depT(l)-due)/6e4,lm=g.dep_delay>=900?Math.round(g.dep_delay/60):0,est=g.sure||(l.chain&&l.chain[0])?'':' \u00b7 estimate';
       const gate=g.gate_d?' at Gate '+GV(g.gate_d):'';
-      if(g.in_a)R.push(['g','Plane',id+' '+PC('land','landed '+tm(g.in_a)),'From '+(g.from||'?')+gate+' \u00b7 the plane is at '+l.from+est]);
+      if(g.in_a)R.push(['g','Plane',id+' '+PC('land','landed '+tm(g.in_a,g.to)),'From '+(g.from||'?')+gate+' \u00b7 the plane is at '+l.from+est]);
       else{const c=!isNaN(turn)&&turn<5?'r':!isNaN(turn)&&turn<25?'o':lm?'y':(!g.out_a&&due&&Date.now()>due+5*6e4)?'y':'g';
         const main=g.out_a?id+' '+PC('air','in the air')+(lm?', '+lm+' min late':''):id+' '+PC('wait','not departed')+(lm?', '+lm+' min late':'');
-        R.push([c,'Plane',main,'From '+(g.from||'?')+' \u00b7 lands '+tm(g.in_e||g.in_s)+gate+est+(now?'<br>'+now:'')])}}
+        R.push([c,'Plane',main,'From '+(g.from||'?')+' \u00b7 lands '+tm(g.in_e||g.in_s,g.to)+gate+est+(now?'<br>'+now:'')])}}
     else R.push(['n','Plane',reg?'Plane '+reg+' assigned':'Not assigned yet',[l.type,now].filter(Boolean).join('<br>')])}
   // weather
   {const a=l.out_a?null:(l.out_e||l.out_s),b=l.in_e||l.in_s,sa=l.out_a?null:wxState(l.from,l.fll,a),sb=wxState(l.to,l.tll,b);
-    const line=(code,when,st)=>st?`${code}${when&&Date.parse(when)>Date.now()?' '+hr(when):' now'}: ${st.html!=null?st.html:`<span style="color:${st.bad?'#fbbf24':'#dfe7ff'}">${st.txt}</span>`}`:'';
+    const line=(code,when,st)=>st?`${code}${when&&Date.parse(when)>Date.now()?' '+hr(when,code):' now'}: ${st.html!=null?st.html:`<span style="color:${st.bad?'#fbbf24':'#dfe7ff'}">${st.txt}</span>`}`:'';
     const bad=[[l.from,a,sa],[l.to,b,sb]].filter(q=>q[2]&&q[2].bad);const na=q=>q&&q.html!=null&&/not available|loading/.test(q.html);const none=na(sb)&&(!sa||na(sa));const wait=none||(sa&&sa.wait)||sb.wait;
     const head=q=>{const w=q[2].txt?q[2].txt.split(/[,;]/)[0]:'Poor weather';return w.charAt(0).toUpperCase()+w.slice(1)+' at '+q[0]+(q[1]&&Date.parse(q[1])>Date.now()?' at '+hr(q[1]):'')};
     R.push([bad.length?'y':wait?'n':'g','Weather',bad.length?bad.map(head).join(', '):none?'Forecast not available':wait?'Checking\u2026':'Fine at '+(sa?l.from+' and '+l.to:l.to),[line(l.from,a,sa),line(l.to,b,sb)].filter(Boolean).join('<br>')])}
@@ -759,18 +820,18 @@ function signals(x,l,cmap){const R=[],k=fkey(x),hr=t=>{const d=new Date(t);retur
   // connection
   {const cn=cmap[k]||cmap['<'+k];if(cn&&!cn.done){const first=cn.A===x||fkey(cn.A)===k,c=cn.cur<30?'r':cn.cur<45?'o':cn.orig-cn.cur>=20?'y':'g';
       const gt=(q,w)=>q['gate_'+w]?', Gate '+GV(q['gate_'+w]):q['term_'+w]?', Terminal '+TV(q['term_'+w]):'';
-      R.push([c,'Connect',(cn.cur<0?'Missed by '+mins(-cn.cur):mins(cn.cur)+' at '+cn.at)+(cn.cur!==cn.orig?', was '+mins(cn.orig):''),first?'To '+cn.B.c+' '+cn.B.n+' at '+tm(cn.lb.out_e||cn.lb.out_s)+gt(cn.lb,'o'):'From '+cn.A.c+' '+cn.A.n+', lands '+tm(cn.la.in_a||cn.la.in_e||cn.la.in_s)+gt(cn.la,'d')])}}
+      R.push([c,'Connect',(cn.cur<0?'Missed by '+mins(-cn.cur):mins(cn.cur)+' at '+cn.at)+(cn.cur!==cn.orig?', was '+mins(cn.orig):''),first?'To '+cn.B.c+' '+cn.B.n+' at '+tm(cn.lb.out_e||cn.lb.out_s,cn.lb.from)+gt(cn.lb,'o'):'From '+cn.A.c+' '+cn.A.n+', lands '+tm(cn.la.in_a||cn.la.in_e||cn.la.in_s,cn.la.to)+gt(cn.la,'d')])}}
   // gate
   if(!l.out_a){if(l.gate_o&&l.gate0&&l.gate0!==l.gate_o)R.push(['y','Gate','Gate changed to '+GV(l.gate_o),'Was '+l.gate0+(l.term_o?' \u00b7 Terminal '+TV(l.term_o):'')]);
     else if(l.gate_o)R.push(['g','Gate','Gate '+GV(l.gate_o)+', no change',l.term_o?'Terminal '+TV(l.term_o):'']);
     else R.push(['n','Gate','Not posted yet',l.term_o?'Terminal '+TV(l.term_o):''])}
   return R}
-function sigBlock(x,l,cmap){if(l.in_a)return `<div class="inb" style="margin-top:8px"><b style="color:#4ade80">Arrived ${tm(l.in_a)}</b>${l.gate_d?' \u00b7 Gate '+GV(l.gate_d):''}</div>`;
+function sigBlock(x,l,cmap){if(l.in_a)return `<div class="inb" style="margin-top:8px"><b style="color:#4ade80">Arrived ${tm(l.in_a,l.to)}</b>${l.gate_d?' \u00b7 Gate '+GV(l.gate_d):''}</div>`;
   const R=signals(x,l,cmap),n={y:0,o:0,r:0};R.forEach(q=>{if(n[q[0]]!=null)n[q[0]]++});const worst=n.r?'r':n.o?'o':n.y?'y':'g';
   const rk=riskOf(x,l,cmap),cnt=['r','o','y'].filter(c=>n[c]).map(c=>n[c]+' '+SN[c]).join(', ');
   const sum=worst==='g'?`<div style="background:rgba(74,222,128,.10);border-radius:10px;padding:8px 10px;font-size:13px;color:#dfe7ff"><b style="color:#4ade80">All clear.</b> Nothing to do right now.</div>`
     :`<div style="background:rgba(255,255,255,.06);border-left:3px solid ${SC[worst]};border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.45;color:#dfe7ff"><b style="color:${SC[worst]}">${cnt.charAt(0).toUpperCase()+cnt.slice(1)}.</b> ${rk&&rk.lv>1?rk.act.charAt(0).toUpperCase()+rk.act.slice(1):'Keep an eye on it and tap Refresh later.'}</div>`;
-  return `<div style="margin-top:10px">${R.map(q=>sigRow(q[0],q[1],q[2],q[3])).join('')}</div>${sum}`}
+  return `<div style="margin-top:10px">${R.map(q=>sigRow(q[0],q[1],q[2],q[3])).join('')}</div>${worst==='g'||ocode?sum:''}`}
 function detail(c,n,date,o,d){
   const e=fdata&&fdata.flights&&fdata.flights[c+n+'_'+date];
   const k=c+n+'_'+date;
@@ -785,10 +846,10 @@ function detail(c,n,date,o,d){
     const dcol=tcol(l.out_a||l.out_e,l.out_s),acol=tcol(l.in_a||l.in_e,l.in_s);
     const off=(now,sch,col,est)=>{if(l.cancelled||!sch)return '';const d=Math.round((Date.parse(now||sch)-Date.parse(sch))/6e4);if(isNaN(d))return '';
       return ` <span style="font-size:12px;font-weight:600;color:${col||'#dfe7ff'};white-space:nowrap">${(d===0?'on time':(d>0?'+':'\u2212')+Math.abs(d)+' min')+(est?' est.':'')}</span>`};
-    const ch=(l.chain||[]).map(x=>`${x.ident} ${x.from}→${x.to} · ${stat(x)[0]}${x.in_a?' '+tm(x.in_a):x.out_a?'':' · dep '+tm(x.out_e||x.out_s)}`).join('<br>');
+    const ch=(l.chain||[]).map(x=>`${x.ident} ${x.from}→${x.to} · ${stat(x)[0]}${x.in_a?' '+tm(x.in_a,x.to):x.out_a?'':' · dep '+tm(x.out_e||x.out_s,x.from)}`).join('<br>');
     return `<div class="leg"><div style="display:flex;justify-content:space-between;align-items:center"><div class="rt">${l.from||'?'} → ${l.to||'?'}</div>${pill(l)}</div>
-<div class="tm"><div><div class="k">${dep[0]}</div><div class="v"${dcol?` style="color:${dcol}"`:''}>${tm(dep[1])}${off(l.out_a||l.out_e,l.out_s,dcol,!l.out_a)}</div><div class="note" style="margin:0">${[l.term_o&&'Terminal '+TV(l.term_o),l.gate_o&&'Gate '+GV(l.gate_o)].filter(Boolean).join(' · ')}</div></div>
-<div><div class="k">${arr[0]}</div><div class="v"${acol?` style="color:${acol}"`:''}>${tm(arr[1])}${off(l.in_a||l.in_e,l.in_s,acol,!l.in_a)}</div><div class="note" style="margin:0">${[l.term_d&&'Terminal '+TV(l.term_d),l.gate_d&&'Gate '+GV(l.gate_d),l.belt&&'Bags: belt '+GV(l.belt)].filter(Boolean).join(' · ')}</div></div></div>
+<div class="tm"><div><div class="k">${dep[0]}</div><div class="v"${dcol?` style="color:${dcol}"`:''}>${tm(dep[1],l.from)}${off(l.out_a||l.out_e,l.out_s,dcol,!l.out_a)}</div><div class="note" style="margin:0">${[l.term_o&&'Terminal '+TV(l.term_o),l.gate_o&&'Gate '+GV(l.gate_o)].filter(Boolean).join(' · ')}</div></div>
+<div><div class="k">${arr[0]}</div><div class="v"${acol?` style="color:${acol}"`:''}>${tm(arr[1],l.to)}${off(l.in_a||l.in_e,l.in_s,acol,!l.in_a)}</div><div class="note" style="margin:0">${[l.term_d&&'Terminal '+TV(l.term_d),l.gate_d&&'Gate '+GV(l.gate_d),l.belt&&'Bags: belt '+GV(l.belt)].filter(Boolean).join(' · ')}</div></div></div>
 ${sigBlock(X,l,CM)}<div class="inb">${[l.type,l.reg].filter(Boolean).join(' · ')}${ch?'<br><b>Earlier flights of this plane</b><br>'+ch:''}${l.chainNone&&!ch?'<br>No earlier flights found for this plane today.':''}${l.chainErr?'<br>'+l.chainErr:''}</div>${l.reg&&!l.out_a?`<button class="tk" style="border:0" data-ch="${k}|${i}">${ch?'Update where the plane is':'Where is this plane coming from?'}</button>`:''}${l.in_a||!isT(c,n,date)?'':`<div class="lk"><a href="#" data-bk="${k}|${i}">${bkOpen[k+'|'+i]?'Hide backup flights':'Backup flights \u203a'}</a></div>`}${bkRows(X,l,i)}</div>`}).join('')+`<div class="note">${e.warn?`<span style="color:#ff8a8a">Could not update: ${e.warn}</span><br>Showing data from ${tm(e.checked)}.`:`Checked ${tm(e.checked)}`}</div>`}
 chips=DEF.concat(chips.filter(c=>!DEF.includes(c)));sv('chips',chips);
 fl();$('frf').onclick=()=>FOL?folLoad():loadFlights(true,true);keyUi();
@@ -836,7 +897,7 @@ if(pkey())$('kin').placeholder='Key saved \u2713 (paste a new one to replace it)
 $('ver').textContent='Travel Status '+VERSION;
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 $('rf').onclick=refresh;
-refresh();setInterval(refresh,60000);loadOutlook();setInterval(loadOutlook,600000);
+refresh();setInterval(refresh,60000);setInterval(()=>{if(!document.hidden&&!$('v-tr').hidden)liveLoad()},60000);loadOutlook();setInterval(loadOutlook,600000);
 </script>
 </body>
 </html>

@@ -221,18 +221,98 @@ async function runAlerts(env, st, now) {
   }
 }
 
+// ---- live events from the aircraft's own signal (free community feed, no units)
+const km = (a, b, c, d) => { const R = 6371, x = ((d - b) * Math.PI) / 180 * Math.cos((((a + c) / 2) * Math.PI) / 180), y = ((c - a) * Math.PI) / 180; return Math.sqrt(x * x + y * y) * R; };
+const hhmm = (t, off) => { const d = new Date(t + (off || 0) * 60000), h = d.getUTCHours(), m = d.getUTCMinutes(); return ((h + 11) % 12) + 1 + ":" + String(m).padStart(2, "0") + (h < 12 ? " AM" : " PM"); };
+async function planeNow(reg) {
+  try {
+    const r = await fetch("https://api.adsb.lol/v2/reg/" + encodeURIComponent(reg), { headers: { "User-Agent": "travel-status-relay", Accept: "application/json" } });
+    if (!r.ok) return { err: r.status };
+    const j = await r.json(), a = (j.ac || [])[0];
+    if (!a || a.lat == null || a.lon == null) return null;
+    if ((a.seen_pos != null ? a.seen_pos : a.seen || 0) > 75) return null;
+    return { g: a.alt_baro === "ground", gs: Math.round(a.gs || 0), alt: a.alt_baro === "ground" ? 0 : Math.round(a.alt_baro || a.alt_geom || 0), lat: a.lat, lon: a.lon, vr: a.baro_rate || a.geom_rate || 0 };
+  } catch (e) { return { err: 0 }; }
+}
+// one observation -> events. Returns the list of new event names.
+function liveStep(rec, s, now) {
+  const ev = rec.ev, q = rec.st, fresh = [];
+  const set = (k, v) => { if (!ev[k]) { ev[k] = v; fresh.push(k); } };
+  const dO = km(s.lat, s.lon, rec.O.lat, rec.O.lon), dD = km(s.lat, s.lon, rec.D.lat, rec.D.lon);
+  const nearO = dO < 6, nearD = dD < 6, late = now > rec.dep - 60 * 60000;
+  if (s.g) {
+    if (q.air === true) {
+      if (nearD && ev.off) set("land", now);
+      else if (nearO && !ev.off && !ev.push) set("in_land", now);
+      else if (ev.off && !nearD && !nearO) { if (!ev.div) { ev.div = { t: now, lat: s.lat, lon: s.lon }; fresh.push("div"); } }
+    }
+    if (s.gs < 2) {
+      if (q.still && now - q.still >= 50000) {
+        if (nearD && (ev.off || ev.land)) set("gate", q.still);
+        else if (nearO && !ev.push && !ev.off) { if (!ev.in_park) { ev.in_park = q.still; ev.in_park_seen = !!(ev.in_land || q.sawMoveO); } }
+      }
+      q.still = q.still || now; q.move = 0;
+    } else if (s.gs >= 3) {
+      if (nearO && !ev.off && !ev.push) {
+        if (ev.in_park && now > rec.dep - 45 * 60000) { if (q.move && now - q.move >= 50000) set("push", q.move); }
+        else q.sawMoveO = true;
+      }
+      q.move = q.move || now; q.still = 0;
+    }
+    q.air = false;
+  } else {
+    if (q.air === false) {
+      if (dO < 15 && late && !ev.off) set("off", now);
+      else if (!ev.in_land && !ev.off && dO > 30) set("in_off", now);
+    } else if (q.air === undefined && !ev.off && late && dO < 30 && s.alt < 7000 && s.vr > 300) set("off", now);
+    q.air = true; q.still = 0; q.move = 0;
+  }
+  rec.last = { t: now, g: s.g, gs: s.gs, alt: s.alt, lat: s.lat, lon: s.lon };
+  return fresh;
+}
+async function livePoll(st, rec, now) {
+  const s = await planeNow(rec.reg);
+  rec.polled = now;
+  if (!s || s.err !== undefined) { rec.miss = (rec.miss || 0) + 1; if (s && s.err !== undefined) rec.feedErr = s.err; return []; }
+  rec.miss = 0; delete rec.feedErr;
+  return liveStep(rec, s, now);
+}
+async function runLive(st, now) {
+  const all = await st.list({ prefix: "lv:" });
+  let n = 0;
+  for (const [k, rec] of all) {
+    if (now > rec.exp) { await st.delete(k); continue; }
+    if (now < rec.dep - 5 * 3600000 || (rec.ev.gate && now > rec.ev.gate + 10 * 60000) || (rec.ev.div && now > rec.ev.div.t + 30 * 60000)) continue;
+    if (n++ >= 15) break;
+    const fresh = await livePoll(st, rec, now);
+    for (const e of fresh) {
+      const msg = e === "push" ? [rec.nm + " pushed back", "Left the gate at " + rec.O.c + ", " + hhmm(rec.ev.push, rec.O.off)]
+        : e === "off" ? [rec.nm + " took off", hhmm(rec.ev.off, rec.O.off) + " from " + rec.O.c]
+        : e === "land" ? [rec.nm + " landed", "At " + rec.D.c + ", " + hhmm(rec.ev.land, rec.D.off)]
+        : e === "div" ? [rec.nm + " diverted", "Landed somewhere other than " + rec.D.c + ". Open the app for details."] : null;
+      if (!msg) continue;
+      for (const uid of Object.keys(rec.subs || {})) {
+        const u = await st.get("u:" + uid);
+        if (u && !u.blocked && (u.push || []).length) { if (await notify(st, u, msg[0], msg[1], now)) await st.put("u:" + uid, u); }
+      }
+    }
+    await st.put(k, rec);
+  }
+}
+
 export async function handle(req, env, st) {
   const H = cors(req);
   const J = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...H, "content-type": "application/json", "cache-control": "no-store" } });
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 13, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 14, liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
   if (p === "/cron") {
     if (!env.OWNER_CODE || req.headers.get("x-internal") !== env.OWNER_CODE) return J({ error: "notfound" }, 404);
     await faaPull(st, "events");
     const o = MEM.get("faa:ops");
     if (!o || now - o.at > 600000) await faaPull(st, "ops");
+    try { await runLive(st, now); } catch (e) { await st.put("liveerr", { at: now, err: String(e).slice(0, 200) }); }
     try { await runAlerts(env, st, now); } catch (e) { await st.put("alerterr", { at: now, err: String(e).slice(0, 200) }); }
     return J({ ok: true });
   }
@@ -241,20 +321,6 @@ export async function handle(req, env, st) {
     let v = MEM.get(k) || (await st.get(k));
     if (!v || now - v.at > 900000) return J({ error: "stale", message: "No fresh FAA data" }, 503);
     return new Response(v.body, { headers: { ...H, "content-type": "application/json", "cache-control": "no-store", "x-updated": String(v.at) } });
-  }
-  if (p === "/feedtest") {
-    const T = async (name, u, f) => { const t0 = Date.now(); try { const r = await fetch(u, { headers: { "User-Agent": "travel-status-relay", Accept: "application/json" } }); const tx = await r.text(); let j = null; try { j = JSON.parse(tx); } catch (e) {} return { name, status: r.status, ms: Date.now() - t0, info: j ? f(j) : tx.slice(0, 80) }; } catch (e) { return { name, err: String(e).slice(0, 80), ms: Date.now() - t0 }; } };
-    const ac = (j) => { const a = j.ac || j.aircraft || []; return { total: a.length, ground: a.filter((x) => x.alt_baro === "ground").length, reg: (a.find((x) => x.r) || {}).r || "", hex: (a[0] || {}).hex || "" }; };
-    const out = [];
-    for (const [ap, la, lo] of [["RDU", 35.8776, -78.7875], ["EWR", 40.6925, -74.1687], ["DEN", 39.8617, -104.6731]]) {
-      out.push(await T("adsb.lol " + ap, "https://api.adsb.lol/v2/point/" + la + "/" + lo + "/6", ac));
-      out.push(await T("adsb.fi " + ap, "https://opendata.adsb.fi/api/v3/lat/" + la + "/lon/" + lo + "/dist/6", ac));
-      out.push(await T("airplanes.live " + ap, "https://api.airplanes.live/v2/point/" + la + "/" + lo + "/6", ac));
-    }
-    const reg = (out.find((x) => x.info && x.info.reg) || { info: {} }).info.reg;
-    if (reg) { out.push(await T("adsb.lol reg", "https://api.adsb.lol/v2/reg/" + reg, ac)); out.push(await T("adsb.fi reg", "https://opendata.adsb.fi/api/v2/registration/" + reg, ac)); }
-    out.push(await T("opensky RDU", "https://opensky-network.org/api/states/all?lamin=35.82&lomin=-78.86&lamax=35.93&lomax=-78.72", (j) => ({ total: (j.states || []).length, ground: (j.states || []).filter((x) => x[8]).length })));
-    return J(out);
   }
   if (p === "/push/key") return J({ ok: true, key: (await vapid(st)).pub });
   if (p === "/push/next") {
@@ -356,6 +422,22 @@ export async function handle(req, env, st) {
     await notify(st, u, "Travel Status", "Test notification. Alerts are working on this phone.", now);
     await st.put("u:" + id, u);
     return J({ ok: true, code: (u.pushLast || {}).code || 0, why: (u.pushLast || {}).why || "", phones: (u.push || []).length });
+  }
+  if (p === "/live" && req.method === "POST") {
+    const reg = String(body.reg || "").toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 8);
+    const num = (v) => (Number.isFinite(+v) ? +v : null);
+    const ap = (c, la, lo, off) => ({ c: String(c || "").slice(0, 3), lat: num(la), lon: num(lo), off: num(off) || 0 });
+    const O = ap(body.o, body.olat, body.olon, body.ooff), D = ap(body.d, body.dlat, body.dlon, body.doff), dep = num(body.dep), arr = num(body.arr);
+    if (reg.length < 3 || O.lat == null || O.lon == null || D.lat == null || D.lon == null || !dep) return J({ error: "live", message: "Not enough to follow this plane" }, 400);
+    const k = "lv:" + reg + ":" + O.c + D.c;
+    let rec = await st.get(k);
+    if (!rec || Math.abs(rec.dep - dep) > 6 * 3600000) rec = { reg, O, D, dep, arr: arr || dep + 3 * 3600000, nm: String(body.nm || "").slice(0, 10), subs: {}, ev: {}, st: {}, last: null };
+    rec.dep = dep; if (arr) rec.arr = arr;
+    rec.exp = Math.max(rec.arr, now) + 4 * 3600000;
+    if (!rec.subs[id]) { if (Object.keys(rec.subs).length < 20) rec.subs[id] = 1; }
+    if (now > rec.dep - 5 * 3600000 && !(rec.polled && now - rec.polled < 45000)) await livePoll(st, rec, now);
+    await st.put(k, rec);
+    return J({ ok: true, reg, ev: rec.ev, last: rec.last, miss: rec.miss || 0, feedErr: rec.feedErr === undefined ? null : rec.feedErr, now });
   }
   if (p === "/trip") {
     if (req.method === "GET") return J({ ok: true, watch: [], ...((await st.get("t:" + id)) || { flights: [], trip: null, ts: 0 }) });
