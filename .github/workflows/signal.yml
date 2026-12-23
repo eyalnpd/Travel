@@ -1,0 +1,68 @@
+name: Plane signal feeder
+# Free helper for the Travel Status relay. The free plane-signal feeds usually refuse the relay's shared address,
+# so this job asks them from GitHub instead, about every 10 minutes, and only for the few planes being followed.
+# Nothing is committed and no secret is used: the job proves who it is with GitHub's own signed token.
+on:
+  schedule:
+    - cron: '3-59/10 * * * *'
+  workflow_dispatch:
+permissions:
+  id-token: write
+  contents: read
+concurrency:
+  group: signal-feeder
+  cancel-in-progress: true
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Look up followed planes and hand them to the relay
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.error
+          RELAY = "https://travel-relay.eyal-6ba.workers.dev"
+          UA = {"User-Agent": "travel-status-feeder", "Accept": "application/json"}
+          def get(url, headers=None, timeout=15):
+              req = urllib.request.Request(url, headers={**UA, **(headers or {})})
+              try:
+                  with urllib.request.urlopen(req, timeout=timeout) as r:
+                      return r.status, json.loads(r.read().decode() or "null"), dict(r.headers)
+              except urllib.error.HTTPError as e:
+                  return e.code, None, dict(e.headers)
+              except Exception as e:
+                  return 0, None, {}
+          st, want, _ = get(RELAY + "/feed/want")
+          tails = (want or {}).get("tails") or []
+          print("relay", st, "tails to look up:", len(tails))
+          if not tails:
+              raise SystemExit(0)   # nothing is being followed: no lookups at all
+          FEEDS = [
+              ("adsb.lol", lambda t: "https://api.adsb.lol/v2/reg/" + t),
+              ("airplanes.live", lambda t: "https://api.airplanes.live/v2/reg/" + t),
+              ("adsb.fi", lambda t: "https://opendata.adsb.fi/api/v2/registration/" + t),
+          ]
+          dead, ac = set(), {}
+          for t in tails[:6]:
+              for name, url in FEEDS:
+                  if name in dead:
+                      continue
+                  s, j, h = get(url(t))
+                  if s != 200 or j is None:
+                      print(name, "refused:", s); dead.add(name); continue
+                  lst = j.get("ac") or j.get("aircraft") or []
+                  ac[t] = lst[0] if lst else None
+                  print(name, "answered for one plane, heard:", bool(lst), "left today:", h.get("x-ratelimit-remaining") or h.get("X-RateLimit-Remaining"))
+                  break
+          if not ac:
+              print("no feed answered"); raise SystemExit(0)
+          s, tok, _ = get(os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"] + "&audience=travel-relay", {"Authorization": "bearer " + os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]})
+          if s != 200 or not tok or not tok.get("value"):
+              print("no identity token:", s); raise SystemExit(1)
+          req = urllib.request.Request(RELAY + "/feed", data=json.dumps({"ac": ac}).encode(), method="POST", headers={**UA, "Content-Type": "application/json", "Authorization": "Bearer " + tok["value"]})
+          try:
+              with urllib.request.urlopen(req, timeout=15) as r:
+                  print("relay stored:", r.status, r.read().decode()[:120])
+          except urllib.error.HTTPError as e:
+              print("relay said:", e.code, e.read().decode()[:160]); raise SystemExit(1)
+          PY
