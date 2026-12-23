@@ -150,7 +150,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v1.12.2 · Dec 23, 2026';
+const VERSION='beta v1.12.3 · Dec 23, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -781,14 +781,15 @@ let ppl=null,pmsg='',inv=null;
 let tails=FOL?[]:ld('tails',[]);const tailD=ld('taild',{});let tailAt=0;
 const tailNear=(la,lo)=>{let best=null,bd=1e9;for(const c in APLL){const d=miDist(la,lo,APLL[c][0],APLL[c][1]);if(d<bd){bd=d;best=c}}return best?(bd<4?'at '+best:Math.round(bd)+' mi from '+best):''};
 async function tailSync(push){if(FOL||!relayOn()||!(ocode||uid))return;try{const j=push?await rcall('/tails',{tails}):await rcall('/tails');if(!push&&j.tails&&!tails.length&&j.tails.length){tails=j.tails.map(t=>t.reg);sv('tails',tails)}(j.tails||[]).forEach(t=>{if(t.last&&(!tailD[t.reg]||!tailD[t.reg].t||t.last.t>tailD[t.reg].t))tailD[t.reg]={...t.last,heard:true}})}catch(e){}}
-async function tailLoad(force){if(FOL||!tails.length||!relayOn()||!(ocode||uid))return;if(!force&&Date.now()-tailAt<2*6e4)return;tailAt=Date.now();
+let tailBusy=false;   // true only while a check is actually running
+async function tailLoad(force){if(FOL||!tails.length||!relayOn()||!(ocode||uid))return;if(!force&&Date.now()-tailAt<2*6e4)return;tailAt=Date.now();tailBusy=true;fl();
   for(const reg of tails){try{const j=await rcall('/sig?p='+encodeURIComponent('reg/'+reg)),a=(j.ac||[])[0];
       if(a&&a.lat!=null)tailD[reg]={t:Date.now(),g:a.alt_baro==='ground',alt:a.alt_baro==='ground'?0:Math.round(a.alt_baro||0),gs:Math.round(a.gs||0),lat:a.lat,lon:a.lon,flight:String(a.flight||'').trim(),type:a.t||'',now:true};
       else if(tailD[reg])tailD[reg].now=false;else tailD[reg]={now:false}}catch(e){}}
-  sv('taild',tailD);fl()}
+  tailBusy=false;sv('taild',tailD);fl()}
 function tailCards(){const tt=t=>new Date(t).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
   return tails.map((reg,ti)=>{const d=tailD[reg]||{},live=d.now&&d.t&&Date.now()-d.t<5*6e4,air=live&&!d.g&&d.alt>300;
-    const st=!d.t&&d.now===undefined?['Checking\u2026','#7f8bb0']:live?(air?['In the air','#60a5fa']:['On the ground','#4ade80']):['Not heard now','#7f8bb0'];
+    const st=!d.t&&!live?[tailBusy?'Checking\u2026':'No signal yet','#7f8bb0']:live?(air?['In the air','#60a5fa']:['On the ground','#4ade80']):['Not heard now','#7f8bb0'];
     const where=d.lat!=null?tailNear(d.lat,d.lon):'',cs=d.flight&&d.flight!==reg?'Flying as '+esc(d.flight)+' \u00b7 ':'';
     const l1=live?(air?cs+d.alt.toLocaleString()+' ft \u00b7 '+Math.round(d.gs*1.15)+' mph':(where?'On the ground '+where:'On the ground')):(d.t?'Last heard '+tt(d.t)+(where?' '+where.replace(/^(\d)/,'$1'):''):'No signal from this aircraft yet');
     const l2=live&&air?[where,'heard '+(Date.now()-d.t<9e4?'under a minute':Math.round((Date.now()-d.t)/6e4)+' min')+' ago'].filter(Boolean).join(' \u00b7 '):'';
