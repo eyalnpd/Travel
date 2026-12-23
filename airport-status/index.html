@@ -73,6 +73,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="seg"><button data-v="tr">Trip<span id="trn"></span></button><button data-v="air" id="segair"><i class="dot" id="segdot"></i><span id="segt">FAA</span></button><button data-v="set" id="segset" aria-label="Settings" style="flex:0 0 46px;font-size:19px">&#9881;&#xFE0E;</button></div>
 <div id="v-tr" hidden>
 <div class="head"><div><h1 id="trh">Your trip</h1><div class="sub" id="trsub">One flight or several legs</div></div><div style="display:flex;gap:8px;align-items:center"><button class="rf" id="shr" hidden>Share</button><button class="rf" id="frf">&#8635; Refresh</button></div></div>
+<div id="offb"></div>
 <div id="folb"></div>
 <div id="liveb"></div>
 <div id="tpath"></div>
@@ -150,7 +151,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v2.00.4 · Dec 23, 2026';
+const VERSION='beta v2.00.5 · Dec 23, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -438,7 +439,13 @@ const lsg=k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}},lss=(k
 let uid=lsg('uid'),ocode=lsg('ocode'),uname=lsg('uname'),blocked=false;
 {const m=/[?&]i=([a-f0-9]{20})\b/.exec(location.search);if(m&&m[1]!==uid){uid=m[1];lss('uid',uid)}}
 const relayOn=()=>!!(FOL||ocode||uid),rh=()=>FOL?{'x-follow':FOL}:ocode?{'x-owner':ocode}:{'x-user':uid},live=()=>relayOn()||!!pkey();
-async function rcall(path,body,hdr){const r=await fetch(RELAY+path,{method:body?'POST':'GET',headers:{...(hdr||rh()),...(body?{'content-type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});let j={};try{j=await r.json()}catch(e){}if(!hdr){if(j.error==='blocked')blocked=true;else if(r.ok)blocked=false}if(!r.ok)throw new Error('relay|'+(j.message||'Relay error '+r.status)+'|'+(j.error||''));return j}
+// can the app reach its server? A failed request (no answer at all) marks it unreachable; any answer marks it reachable.
+// While unreachable the Trip tab says so and gives the time of the data on screen, instead of silently showing an old copy.
+const NET={ok:ld('netok',0),bad:0,sv:0};
+function netMark(good){const n=Date.now();if(good){NET.ok=n;if(n-NET.sv>6e4){NET.sv=n;sv('netok',n)}}else NET.bad=n;offUi()}
+function offUi(){const b=$('offb');if(!b)return;const off=!FOL&&saved.length&&relayOn()&&(navigator.onLine===false||(NET.bad>NET.ok&&Date.now()-NET.ok>15e4));
+  const h=off?`<div style="background:#3b1d1d;border-left:3px solid #ff6b6b;border-radius:8px;padding:8px 10px;margin-bottom:10px;font-size:13px;line-height:1.4;color:#ffd7d7"><b style="color:#ff6b6b">Offline.</b> Can't reach the server${NET.ok?' \u00b7 showing data from '+new Date(NET.ok).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',hourCycle:'h23'}):' \u00b7 showing saved data'}</div>`:'';if(b.innerHTML!==h)b.innerHTML=h}
+async function rcall(path,body,hdr){let r;try{r=await fetch(RELAY+path,{method:body?'POST':'GET',headers:{...(hdr||rh()),...(body?{'content-type':'application/json'}:{})},body:body?JSON.stringify(body):undefined})}catch(e){netMark(false);throw e}netMark(true);let j={};try{j=await r.json()}catch(e){}if(!hdr){if(j.error==='blocked')blocked=true;else if(r.ok)blocked=false}if(!r.ok)throw new Error('relay|'+(j.message||'Relay error '+r.status)+'|'+(j.error||''));return j}
 function units(add){const m=new Date().toISOString().slice(0,7);let u=ld('units',{m,n:0});if(u.m!==m)u={m,n:0};if(add){u.n+=add;sv('units',u)}return u.n}
 async function adb(path,q){if(!live())throw new Error('nokey');const R=relayOn();if(!R&&units()+2>CAP)throw new Error('cap');
   const go=()=>fetch((R?RELAY+'/adb':ADB)+path+(q?'?'+new URLSearchParams(q):''),{headers:R?rh():{'x-api-market-key':pkey()}});const gap=1300-(Date.now()-(adb.last||0));if(gap>0)await new Promise(z=>setTimeout(z,gap));let r=await go();adb.last=Date.now();if(r.status===429){await new Promise(z=>setTimeout(z,2500));r=await go();adb.last=Date.now()}if(!R&&(r.ok||r.status===204))units(2);if(R&&r.ok)blocked=false;try{if(R&&r.headers.get('x-cache')==='shared')adb.shMax=Math.max(adb.shMax||0,+(r.headers.get('x-age')||0))}catch(e){}
@@ -1066,7 +1073,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncPull()
 if(relayOn()&&!FOL)rcall('/me').then(j=>{meAl=!!j.alerts;if(j.name&&!uname&&j.name!=='Owner'){uname=j.name;lss('uname',uname)}else if(uname&&j.name!==uname){rcall('/join',{name:uname}).catch(()=>{})}keyUi()}).catch(()=>keyUi());
 if(ocode)peopleUi();
 $('upd').onclick=()=>{$('upd').textContent='Updating\u2026';const go=()=>{location.replace(location.pathname+location.search)};setTimeout(go,2500);(async()=>{try{if(window.caches){for(const k of await caches.keys())await caches.delete(k)}const g=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(g)g.update().catch(()=>{});await fetch(location.pathname,{cache:'reload'})}catch(e){}go()})()};
-verCheck();document.addEventListener('visibilitychange',()=>{if(!document.hidden)verCheck()});window.addEventListener('focus',verCheck);setInterval(verCheck,60000);document.querySelector('.seg').addEventListener('click',verCheck);
+verCheck();document.addEventListener('visibilitychange',()=>{if(!document.hidden)verCheck()});window.addEventListener('focus',verCheck);setInterval(verCheck,60000);setInterval(offUi,30000);addEventListener('online',offUi);addEventListener('offline',offUi);document.querySelector('.seg').addEventListener('click',verCheck);
 lastChecked();loadFlights(true);
 document.querySelector('.seg [data-v=tr]').click();
 if(!uname&&!FOL){$('welcome').hidden=false;$('welcome').style.display='flex'}
