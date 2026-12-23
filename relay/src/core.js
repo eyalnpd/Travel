@@ -650,6 +650,7 @@ const FA_CP = [[14 * 60, 180, "a"], [180, 60, "b"], [60, 0, "c"]];
 async function runFa(st, env, now) {
   if (!env.FA_KEY) return;
   const all = await st.list({ prefix: "fac:" });
+  if (new Date(now).getUTCMinutes() % 30 === 0) for (const [ik, ir] of await st.list({ prefix: "ifa:" })) if (now > (ir.at || ir.out || 0) + 24 * 3600000) await st.delete(ik);
   let n = 0;
   for (const [k, r] of all) {
     if (now > r.dep + 6 * 3600000) { await st.delete(k); continue; }
@@ -746,7 +747,7 @@ export async function handle(req, env, st) {
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 52, mainSourceRefusedMinAgo: await (async () => { const d = await st.get("adbdown"); return d ? Math.round((now - d) / 60000) : null; })(), guards: { signal: { tiers: SIG_TIER, perMinute: SIG_MIN, perPersonLookups: SIG_USER, held: FEEDN.held }, flightData: { allPerDay: ALL_CAP, usedToday: await allUsed(st, now), perPerson: DAY_CAP, callsPerMonth: MONTH_CALLS, callsThisMonth: await monthUsed(st, now) }, flightAware: { perMonthUSD: FA_LIMIT, perDay: FA_DAY, perMinute: FA_MIN } }, feeds: { day: FEEDN.day, used: FEEDN.n, budget: Object.fromEntries(FEEDS.map((f) => [f.id, f.budget])), restingMin: Object.fromEntries(Object.entries(FEEDN.cool).map(([k, v]) => [k, Math.max(0, Math.round((v - now) / 60000))])), lastErr: FEEDN.err }, cron: await (async () => { const k = await st.get("cronmark"); return k ? { ageS: Math.round((now - k.at) / 1000), steps: k.steps } : null; })(), faErr: (await st.get("faerr")) || null, fac: [...(await st.list({ prefix: "fac:" }))].map(([k, r]) => ({ k: k.slice(4), nm: r.nm, dep: r.dep, cp: Object.keys(r.cp || {}), push: r.push || null, fb: r.fb || null, last: r.last || null, has: !!(r.v && r.v.flight), out: !!(r.v && r.v.flight && r.v.flight.out_a), off: !!(r.v && r.v.flight && r.v.flight.off_a), standIn: r.si || 0, ageMin: r.at ? Math.round((now - r.at) / 60000) : null, posOnce: r.posOnce || null, posRes: r.posRes || null })), feedPausedMin: Math.max(0, Math.round((((await st.get("feedpause")) || 0) - now) / 60000)), live: [...(await st.list({ prefix: "lv:" }))].map(([k, q]) => ({ k: k.slice(3), ev: Object.keys(q.ev || {}), lastAgeS: q.last ? Math.round((now - q.last.t) / 1000) : null, air: q.last ? !q.last.g : null, polledAgeS: q.polled ? Math.round((now - q.polled) / 1000) : null, nm: q.nm, dep: q.dep, regAt: q.regAt || 0, miss: q.miss || 0, feedErr: q.feedErr == null ? null : q.feedErr, depInMin: Math.round((q.dep - now) / 60000), cs: q.cs || null })), liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faKeySet: !!env.FA_KEY, fa: env.FA_KEY ? faPub((await st.get("fa")) || {}) : null, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 53, mainSourceRefusedMinAgo: await (async () => { const d = await st.get("adbdown"); return d ? Math.round((now - d) / 60000) : null; })(), guards: { signal: { tiers: SIG_TIER, perMinute: SIG_MIN, perPersonLookups: SIG_USER, held: FEEDN.held }, flightData: { allPerDay: ALL_CAP, usedToday: await allUsed(st, now), perPerson: DAY_CAP, callsPerMonth: MONTH_CALLS, callsThisMonth: await monthUsed(st, now) }, flightAware: { perMonthUSD: FA_LIMIT, perDay: FA_DAY, perMinute: FA_MIN } }, feeds: { day: FEEDN.day, used: FEEDN.n, budget: Object.fromEntries(FEEDS.map((f) => [f.id, f.budget])), restingMin: Object.fromEntries(Object.entries(FEEDN.cool).map(([k, v]) => [k, Math.max(0, Math.round((v - now) / 60000))])), lastErr: FEEDN.err }, cron: await (async () => { const k = await st.get("cronmark"); return k ? { ageS: Math.round((now - k.at) / 1000), steps: k.steps } : null; })(), faErr: (await st.get("faerr")) || null, fac: [...(await st.list({ prefix: "fac:" }))].map(([k, r]) => ({ k: k.slice(4), nm: r.nm, dep: r.dep, cp: Object.keys(r.cp || {}), push: r.push || null, fb: r.fb || null, last: r.last || null, has: !!(r.v && r.v.flight), out: !!(r.v && r.v.flight && r.v.flight.out_a), off: !!(r.v && r.v.flight && r.v.flight.off_a), standIn: r.si || 0, ageMin: r.at ? Math.round((now - r.at) / 60000) : null, posOnce: r.posOnce || null, posRes: r.posRes || null })), feedPausedMin: Math.max(0, Math.round((((await st.get("feedpause")) || 0) - now) / 60000)), live: [...(await st.list({ prefix: "lv:" }))].map(([k, q]) => ({ k: k.slice(3), ev: Object.keys(q.ev || {}), lastAgeS: q.last ? Math.round((now - q.last.t) / 1000) : null, air: q.last ? !q.last.g : null, polledAgeS: q.polled ? Math.round((now - q.polled) / 1000) : null, nm: q.nm, dep: q.dep, regAt: q.regAt || 0, miss: q.miss || 0, feedErr: q.feedErr == null ? null : q.feedErr, depInMin: Math.round((q.dep - now) / 60000), cs: q.cs || null })), liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faKeySet: !!env.FA_KEY, fa: env.FA_KEY ? faPub((await st.get("fa")) || {}) : null, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
   if (p === "/cron") {
     if (!env.OWNER_CODE || req.headers.get("x-internal") !== env.OWNER_CODE) return J({ error: "notfound" }, 404);
     const mark = { at: now, steps: [] };
@@ -909,6 +910,27 @@ export async function handle(req, env, st) {
     if (!r) { r = { ident, o, date: m[3], dep, cp: {}, v: null, nm: m[1] + " " + m[2] }; await st.put("fac:" + k, r); }
     else if (Math.abs(r.dep - dep) > 60000 && Math.abs(r.dep - dep) < 12 * 3600000) { r.dep = dep; await st.put("fac:" + k, r); }
     return J({ ok: true, v: r.v && r.v.found ? r.v.flight : null, at: r.at || null });
+  }
+  // The inbound plane's flight, when its departure time has passed, the main source still says "not departed" and the free
+  // signal is refusing us: one look at the second source (a second one 15 minutes later only if it had really not left).
+  // Trip flights only; counted against the same monthly, daily and per-minute limits as every other FlightAware call.
+  if (p === "/fa/inb" && req.method === "POST") {
+    if (!env.FA_KEY) return J({ ok: true, off: true, v: null });
+    const k = String(body.k || ""), ident = String(body.ident || "").toUpperCase(), o = String(body.o || "").toUpperCase().slice(0, 3), out = Number(body.out) || 0;
+    const m = /^([A-Z0-9]{2})(\d{1,4})_(\d{4}-\d\d-\d\d)$/.exec(k);
+    if (!m || !/^[A-Z]{3}\d{1,4}$/.test(ident) || !out) return J({ error: "path", message: "Unknown flight" }, 400);
+    const tr = (await st.get("t:" + id)) || {};
+    if (!(tr.flights || []).some((f) => f.c + f.n === m[1] + m[2] && f.date === m[3])) return J({ ok: true, v: null });
+    const ck = "ifa:" + k + ":" + ident;
+    let r = (await st.get(ck)) || { n: 0, at: 0, v: null, out };
+    const blind = ((await st.get("feedpause")) || 0) > now || !!(await st.get("feedbad")) || (FEEDN.cool.lol || 0) > now;
+    if (!(r.v && r.v.out_a) && r.n < 2 && blind && now > out + 5 * 60000 && now < out + 6 * 3600000 && now - r.at > 15 * 60000) {
+      r.n++; r.at = now; await st.put(ck, r);   // counted before asking, so a failure can never repeat the call
+      const a = await faGet(st, env, now, "/flights/" + ident + "?max_pages=1");
+      const f = a.j && (a.j.flights || []).filter((f) => (!o || (f.origin || {}).code_iata === o) && Math.abs(Date.parse(f.scheduled_out || f.scheduled_off || 0) - out) < 3 * 3600000)[0];
+      if (f) { r.v = { out_a: f.actual_out || null, off_a: f.actual_off || null, in_e: f.estimated_in || f.estimated_on || null, in_a: f.actual_in || null, reg: f.registration || "", status: f.status || "" }; await st.put(ck, r); }
+    }
+    return J({ ok: true, v: r.v, n: r.n });
   }
   if (p === "/tails") {
     const mine = async () => { const out = []; for (const [k, r] of await st.list({ prefix: "tl:" })) if ((r.subs || {})[id]) out.push({ reg: r.reg, air: r.air === undefined ? null : !!r.air, last: r.last || null, at: r.at || null }); return out; };

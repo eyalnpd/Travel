@@ -150,7 +150,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v1.12.5 · Dec 23, 2026';
+const VERSION='beta v2.00.0 · Dec 23, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -569,6 +569,15 @@ const inbDue=g=>{if(!g||!g.ident||inbDone(g))return 0;const now=Date.now(),out=D
 const sigGet=async q=>{if(relayOn()&&(ocode||uid))return await rcall('/sig?p='+encodeURIComponent(q));const r=await fetch('https://api.adsb.lol/v2/'+q);if(!r.ok)throw new Error('feed');return await r.json()};
 // second source (FlightAware, through the relay): only fills what the first source left empty
 function faFill(l){const f=l&&l.fa;if(!f)return;if(!l.gate_o&&f.gate_o)l.gate_o=f.gate_o;if(!l.gate_d&&f.gate_d)l.gate_d=f.gate_d;if(!l.term_o&&f.term_o)l.term_o=f.term_o;if(!l.term_d&&f.term_d)l.term_d=f.term_d;if(!l.belt&&f.bag)l.belt=f.bag;if(!l.reg&&f.reg)l.reg=f.reg;if(f.out_a){const a=Date.parse(f.out_a),b=l.out_a?Date.parse(l.out_a):0;if(a&&(!b||Math.abs(a-b)>=3*6e4)){l.out_a=f.out_a;l.faOut=1;if(l.out_s)l.dep_delay=Math.round((a-Date.parse(l.out_s))/1000)}if(l.faOut&&f.in_e&&!l.in_a)l.in_e=f.in_e}if(f.in_a&&l.in_a&&Math.abs(Date.parse(f.in_a)-Date.parse(l.in_a))>=3*6e4)l.in_a=f.in_a}
+// the inbound flight still reads "not departed" after its departure time: ask the relay, which takes one look at the
+// second source only while the free signal is refused (the relay enforces that, and at most two looks per inbound flight)
+async function inbFa(){if(FOL||!relayOn()||!(ocode||uid))return;let ch=false;
+  for(const x of saved){const k=fkey(x),L=legsOf(x),l=L&&L[0],g=l&&l.guess;if(!g||!isT(x.c,x.n,x.date)||l.out_a||l.cancelled||!(g.sure||g.typed)||!g.ident||g.out_a||g.sigAir||g.in_a)continue;
+    const out=Date.parse(g.out_e||g.out_s),a=AIR.find(q=>q[0]===String(g.ident).slice(0,2));if(!out||!a||Date.now()<out+5*6e4||Date.now()>out+6*3600e3)continue;
+    if(g.ifaAt&&Date.now()-g.ifaAt<5*6e4)continue;g.ifaAt=Date.now();
+    try{const j=await rcall('/fa/inb',{k,ident:a[2]+String(g.ident).slice(2).replace(/\D/g,''),o:g.from||'',out});const v=j&&j.v;if(!v)continue;
+      if(v.out_a&&!g.out_a){g.out_a=v.out_a;ch=true}if(v.in_a&&!g.in_a){g.in_a=v.in_a;ch=true}else if(v.in_e&&v.out_a&&g.in_e!==v.in_e){g.in_e=v.in_e;ch=true}if(v.reg&&!g.reg)g.reg=v.reg}catch(e){}}
+  if(ch){sv('fcache',fdata.flights);fl()}}
 async function faLoad(){if(FOL||!relayOn()||!(ocode||uid))return;let ch=false;
   for(const x of saved){const k=fkey(x),L=legsOf(x),l=L&&L[0];if(!l||l.cancelled||!l.out_s)continue;if((l.in_a&&((l.fa&&l.fa.in_a)||Date.now()-Date.parse(l.in_a)>3*3600e3))||(l.out_a&&Date.now()-Date.parse(l.out_a)>12*3600e3)){faFill(l);continue}const a=AIR.find(q=>q[0]===x.c);if(!a)continue;   // keeps reading the relay's stored answer during the flight (costs nothing), so a changed arrival estimate reaches the card
     {const dp=Date.parse(l.out_e||l.out_s),near=dp&&Date.now()>dp-5*6e4&&Date.now()<dp+60*6e4;if(l.faAt&&Date.now()-l.faAt<(near?2:10)*6e4)continue}l.faAt=Date.now();
@@ -863,7 +872,7 @@ function showRes(){if(rsel){showRoute();return}if(!lastq||isT(lastq.c,lastq.n,la
 async function loadFlights(force,withWatch){if(busy)return;busy=true;const b=$('frf');if(b)b.textContent='\u21bb Updating\u2026';
   try{const keep=ymd(-1);Object.keys(fdata.flights).forEach(k=>{if(k.split('_')[1]<keep)delete fdata.flights[k]});
     if(live())for(const x of (withWatch?saved.concat(watch):saved)){if(x.date===ymd(0)||x.date===ymd(1)||x.date===ymd(2))await fetchFlight(x,force===true,!!withWatch)}}catch(e){}
-  busy=false;if(b)b.textContent='\u21bb Refresh';fl();showRes();keyUi();liveLoad();inbApply();faLoad();tailLoad(true);const ts=$('trsub');if(ts&&live()&&saved.length){const bad=saved.some(x=>{const e=fdata.flights[x.c+x.n+'_'+x.date];return e&&(e.warn||e.error)});ts.textContent=(bad?'Update failed ':'Updated ')+new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',hourCycle:'h23'});ts.style.color=bad?'#ff8a8a':''}}
+  busy=false;if(b)b.textContent='\u21bb Refresh';fl();showRes();keyUi();liveLoad();inbApply();faLoad();inbFa();tailLoad(true);const ts=$('trsub');if(ts&&live()&&saved.length){const bad=saved.some(x=>{const e=fdata.flights[x.c+x.n+'_'+x.date];return e&&(e.warn||e.error)});ts.textContent=(bad?'Update failed ':'Updated ')+new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',hourCycle:'h23'});ts.style.color=bad?'#ff8a8a':''}}
 function showRoute(){const {o,d,date}=rsel;const e=rdata&&rdata.routes&&rdata.routes[o+'-'+d+'_'+date];const ll=lastLeg(),prevArr=ll&&legEnd(ll)===o?(ll.L?arrT(ll.L[ll.L.length-1]):Date.parse(ll.x.arr)):null;
   const fa=`https://www.flightaware.com/live/findflight?origin=K${o}&destination=K${d}`;
   let h=`<div class="row" style="display:block"><div class="c" style="width:auto">${o} → ${d}</div><div class="d">${dn(date,1)} </div>`;
@@ -1064,7 +1073,7 @@ $('ver').textContent='Travel Status '+VERSION;
 {const vt=document.createElement('div');vt.id='vtag';vt.textContent=(VERSION.match(/^beta v[\d.]+|^v[\d.]+/)||[VERSION])[0];vt.style.cssText='position:fixed;top:calc(env(safe-area-inset-top,0px) + 4px);right:10px;font-size:10px;font-weight:700;color:#93a0c4;background:#0b1222e6;border:1px solid #26335a;padding:2px 7px;border-radius:8px;z-index:50;pointer-events:none';document.body.appendChild(vt)}
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 $('rf').onclick=refresh;
-refresh();setInterval(refresh,60000);setInterval(()=>{inbAuto().catch(()=>{});if(!document.hidden){inbApply();faLoad();tailLoad()}},60000);setInterval(()=>{if(!document.hidden&&!$('v-tr').hidden)liveLoad()},60000);loadOutlook();setInterval(loadOutlook,600000);
+refresh();setInterval(refresh,60000);setInterval(()=>{inbAuto().catch(()=>{});if(!document.hidden){inbApply();faLoad();inbFa();tailLoad()}},60000);setInterval(()=>{if(!document.hidden&&!$('v-tr').hidden)liveLoad()},60000);loadOutlook();setInterval(loadOutlook,600000);
 </script>
 </body>
 </html>
