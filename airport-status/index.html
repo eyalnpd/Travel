@@ -150,7 +150,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v2.00.2 · Dec 23, 2026';
+const VERSION='beta v2.00.3 · Dec 23, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -1008,7 +1008,7 @@ function sigBlock(x,l,cmap){if(l.in_a)return `<div class="inb" style="margin-top
   const rk=riskOf(x,l,cmap),cnt=['r','o','y'].filter(c=>n[c]).map(c=>n[c]+' '+SN[c]).join(', ');
   const sum=worst==='g'?`<div style="background:rgba(74,222,128,.10);border-radius:10px;padding:8px 10px;font-size:13px;color:#dfe7ff"><b style="color:#4ade80">All clear.</b> Nothing to do right now.</div>`
     :`<div style="background:rgba(255,255,255,.06);border-left:3px solid ${SC[worst]};border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.45;color:#dfe7ff"><b style="color:${SC[worst]}">${cnt.charAt(0).toUpperCase()+cnt.slice(1)}.</b> ${rk&&rk.lv>1?rk.act.charAt(0).toUpperCase()+rk.act.slice(1):'Keep an eye on it and tap Refresh later.'}</div>`;
-  return `<div style="margin-top:10px">${R.map(q=>sigRow(q[0],q[1],q[2],q[3],q[4])).join('')}</div>${worst==='g'||ocode?sum:''}`}
+  return `<div style="margin-top:10px">${R.map(q=>sigRow(q[0],q[1],q[2],q[3],q[4])).join('')}</div>${worst==='g'?sum:''}`}
 function detail(c,n,date,o,d){
   const e=fdata&&fdata.flights&&fdata.flights[c+n+'_'+date];
   const k=c+n+'_'+date;
