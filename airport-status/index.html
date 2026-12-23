@@ -16,7 +16,7 @@
 body{margin:0;background:var(--bg);color:var(--tx);font:16px -apple-system,system-ui,sans-serif;
 padding:max(16px,env(safe-area-inset-top)) 16px max(20px,env(safe-area-inset-bottom))}
 .head{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:12px}
-h1{margin:0;font-size:28px}.sub{font-size:14px;color:var(--mute);margin-top:2px}.time{font-size:12px;color:var(--mute)}
+h1{margin:0;font-size:28px}.sub{font-size:14px;color:var(--mute);margin-top:2px}.sub.nochg{display:inline-block;color:#4ade80;font-weight:700;background:rgba(74,222,128,.14);border-radius:8px;padding:2px 8px}.time{font-size:12px;color:var(--mute)}
 .tabs{display:flex;gap:8px;overflow-x:auto;margin-bottom:12px;padding-bottom:2px}
 .tab{border:0;background:var(--card);color:var(--mute);border-radius:99px;padding:8px 12px;font-size:14px;font-weight:600;white-space:nowrap}
 .tab.on{background:#2b4fff;color:#fff}
@@ -150,7 +150,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v1.12.3 · Dec 23, 2026';
+const VERSION='beta v1.12.4 · Dec 23, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -316,10 +316,10 @@ function render(){
   $('trip').innerHTML=tripRows();$('outl').innerHTML=outlookRows();segTitle();
 
 }
-async function refresh(){
-  const t0=Date.now();$('rf').classList.add('spin');$('rft').textContent='Updating…';$('list').classList.add('load');$('sub').textContent='Refreshing FAA data…';
+async function refresh(ev){
+  const man=!!(ev&&ev.type==='click'),sig0=ok?JSON.stringify(items):null;const t0=Date.now();$('rf').classList.add('spin');$('rft').textContent='Updating…';$('list').classList.add('load');$('sub').textContent='Refreshing FAA data…';
   try{const g=await get();if(g.ev){const r=parseEv(g.ev);items=r.out;asOf=r.asOf}else{items=parse(g.xml);const u=new Date(txt(g.xml,'Update_Time'));asOf=isNaN(u)?'':u.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',hourCycle:'h23'})}ok=true}catch(e){ok=false}
-  const now=new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',hourCycle:'h23'});$('sub').textContent=ok?('Updated '+now+(asOf?' · FAA data '+asOf:'')):('Couldn\'t reach FAA · tried '+now);await new Promise(r=>setTimeout(r,Math.max(0,800-(Date.now()-t0))));$('rf').classList.remove('spin');$('rft').textContent='Refresh';$('list').classList.remove('load');render();try{fl()}catch(e){}
+  const now=new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',hourCycle:'h23'});const subT=ok?('Updated '+now+(asOf?' · FAA data '+asOf:'')):('Couldn\'t reach FAA · tried '+now);const same=man&&ok&&sig0!==null&&sig0===JSON.stringify(items);$('sub').textContent=same?'✓ Checked '+now+' · no change':subT;$('sub').classList.toggle('nochg',same);if(same){clearTimeout(refresh.ft);refresh.ft=setTimeout(()=>{if($('sub').classList.contains('nochg')){$('sub').classList.remove('nochg');$('sub').textContent=subT}},2000+Math.max(0,800-(Date.now()-t0)))}await new Promise(r=>setTimeout(r,Math.max(0,800-(Date.now()-t0))));$('rf').classList.remove('spin');$('rft').textContent='Refresh';$('list').classList.remove('load');render();try{fl()}catch(e){}
 }
 document.addEventListener('click',e=>{
   const t=e.target.closest('[data-t]');if(t){tab=t.dataset.t;render()}
