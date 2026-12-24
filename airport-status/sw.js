@@ -1,10 +1,16 @@
-const C='apt-v2.00.6',A=['./','./index.html','./manifest.webmanifest','./icon-192.png'];
+const C='apt-v2.00.7',A=['./','./index.html','./manifest.webmanifest','./icon-192.png'];
 const RELAY='https://travel-relay.eyal-6ba.workers.dev';
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>c.addAll(A)))});
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
+// Network first, but never hang: on a weak connection (6 s for the page itself, 12 s for the rest) fall back to the saved copy.
+// Every good answer refreshes the saved copy, so there is always something to show.
 self.addEventListener('fetch',e=>{const u=new URL(e.request.url);
-if(u.origin!==location.origin)return;
-e.respondWith(fetch(e.request,{cache:'no-store'}).catch(()=>caches.match(e.request)))});
+if(u.origin!==location.origin||e.request.method!=='GET')return;
+e.respondWith((async()=>{const nav=e.request.mode==='navigate',ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),nav?6000:12000);
+  try{const r=await fetch(e.request,{cache:'no-store',signal:ctl.signal});clearTimeout(t);
+    if(r.ok&&!u.search){try{const c=await caches.open(C);await c.put(e.request,r.clone())}catch(err){}}
+    return r}
+  catch(err){clearTimeout(t);const m=await caches.match(e.request,{ignoreSearch:true})||(nav?(await caches.match('./index.html'))||(await caches.match('./')):null);if(m)return m;throw err}})())});
 // A push arrives with no content. Ask the relay what to show, then show it.
 self.addEventListener('push',e=>{e.waitUntil((async()=>{let msgs=[];
   try{const sub=await self.registration.pushManager.getSubscription();if(sub){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(sub.endpoint));

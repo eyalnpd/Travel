@@ -151,7 +151,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v2.00.6 · Dec 23, 2026';
+const VERSION='beta v2.00.7 · Dec 23, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -1081,7 +1081,15 @@ if(FOL){$('segset').style.display='none';folLoad()}else syncPull();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncPull()});
 if(relayOn()&&!FOL)rcall('/me').then(j=>{meAl=!!j.alerts;if(j.name&&!uname&&j.name!=='Owner'){uname=j.name;lss('uname',uname)}else if(uname&&j.name!==uname){rcall('/join',{name:uname}).catch(()=>{})}keyUi()}).catch(()=>keyUi());
 if(ocode)peopleUi();
-$('upd').onclick=()=>{$('upd').textContent='Updating\u2026';const go=()=>{location.replace(location.pathname+location.search)};setTimeout(go,2500);(async()=>{try{if(window.caches){for(const k of await caches.keys())await caches.delete(k)}const g=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(g)g.update().catch(()=>{});await fetch(location.pathname,{cache:'reload'})}catch(e){}go()})()};
+// Update without ever leaving the app with nothing to show: fetch the new page FIRST (10 s limit). Only when it has arrived
+// whole is it stored and the app reloaded. On a weak connection the app simply stays as it is and says so.
+$('upd').onclick=async()=>{const b=$('upd');if(b.dataset.busy)return;b.dataset.busy='1';b.textContent='Updating\u2026';
+  const fail=()=>{b.dataset.busy='';b.textContent='No connection \u00b7 tap to try again'};
+  try{const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),10000);const r=await fetch(location.pathname+'?u='+Date.now(),{cache:'no-store',signal:ctl.signal});const txt=await r.text();clearTimeout(t);
+    if(!r.ok||txt.indexOf('const VERSION=')<0||txt.indexOf('</html>')<0)return fail();
+    try{const g=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(g)await Promise.race([g.update(),new Promise(z=>setTimeout(z,3000))])}catch(e){}
+    try{if(window.caches){const H={headers:{'content-type':'text/html; charset=utf-8'}};for(const k of await caches.keys()){const c=await caches.open(k);await c.put('./index.html',new Response(txt,H));await c.put('./',new Response(txt,H))}}}catch(e){}
+    location.replace(location.pathname+location.search)}catch(e){fail()}};
 verCheck();document.addEventListener('visibilitychange',()=>{if(!document.hidden)verCheck()});window.addEventListener('focus',verCheck);setInterval(verCheck,60000);setInterval(offUi,30000);addEventListener('online',offUi);addEventListener('offline',offUi);document.querySelector('.seg').addEventListener('click',verCheck);
 lastChecked();loadFlights(true);
 document.querySelector('.seg [data-v=tr]').click();
