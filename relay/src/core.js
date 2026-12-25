@@ -510,8 +510,23 @@ async function runTails(st, now) {
 }
 // ---- tail numbers people watch (free signal only). Checked every 5 min while flying, every 10 min otherwise,
 // because the feed has a daily limit. A watch ends by itself after 7 days unless the app renews it.
+// Is this person's trip still going? It is until the last trip flight is over: at its gate (or 25 min after landing), or, when
+// the plane was never followed, 60 minutes after its listed arrival. No trip flights = no trip.
+async function tripOn(st, id, now, lvAll) {
+  const tr = (await st.get("t:" + id)) || {}, fl = tr.flights || [];
+  if (!fl.length) return false;
+  let end = 0;
+  for (const f of fl) { const a = Date.parse(f.arr || "") || (Date.parse(f.dep || "") ? Date.parse(f.dep) + 6 * 3600000 : 0) || (Date.parse(f.date + "T23:59:59Z") + 12 * 3600000) || 0; if (a > end) end = a; }
+  let lastLv = null;
+  for (const [, r] of lvAll) if ((r.subs || {})[id] && (!lastLv || r.dep > lastLv.dep)) lastLv = r;
+  if (lastLv && Math.abs((lastLv.arr || lastLv.dep) - end) < 8 * 3600000) {
+    if (lastLv.ev && lastLv.ev.gate) return now < lastLv.ev.gate + 2 * 60000;
+    if (lastLv.ev && lastLv.ev.land) return now < lastLv.ev.land + 25 * 60000;
+  }
+  return now < end + 60 * 60000;
+}
 async function runWatch(st, now) {
-  const all = await st.list({ prefix: "tl:" });
+  const all = await st.list({ prefix: "tl:" }), lvAll = await st.list({ prefix: "lv:" });
   let n = 0;
   for (const [k, r] of all) {
     if (!Object.keys(r.subs || {}).length || now > (r.exp || 0)) { await st.delete(k); continue; }
@@ -519,7 +534,13 @@ async function runWatch(st, now) {
     // its last state for the card but is never looked up again (add it again to follow the next flight).
     if (r.done) continue;
     if (!r.t0) r.t0 = now;
-    if (now - Math.max(r.t0, (r.last && r.last.t) || 0) > 6 * 3600000 && r.air !== true) { r.done = now; r.why = "silent"; await st.put(k, r); continue; }
+    // While a watcher's trip is going, the watch belongs to the trip: it stays through landings and silence, and ends when the
+    // trip ends. With no trip, it ends when the plane lands, or after 6 hours with no signal at all.
+    let trip = false;
+    for (const uid of Object.keys(r.subs)) if (await tripOn(st, uid, now, lvAll)) { trip = true; break; }
+    if (trip) r.trip = 1;
+    else if (r.trip) { r.done = now; r.why = "trip"; await st.put(k, r); continue; }
+    else if (now - Math.max(r.t0, (r.last && r.last.t) || 0) > 6 * 3600000 && r.air !== true) { r.done = now; r.why = "silent"; await st.put(k, r); continue; }
     if (r.at && now - r.at < (r.air ? 5 : 10) * 60000 - 20000) continue;
     if (n++ >= 6) break;
     r.at = now;
@@ -528,13 +549,13 @@ async function runWatch(st, now) {
     if (heard) {
       const up = !s.g && s.alt > 300 && s.gs > 50;
       if (up && r.air === false) msg = [r.reg + " is in the air", (s.alt || 0).toLocaleString("en-US") + " ft, " + Math.round(s.gs * 1.15) + " mph"];
-      else if (!up && s.g && r.air === true) { msg = [r.reg + " landed", "On the ground now"]; r.done = now; r.why = "landed"; }
+      else if (!up && s.g && r.air === true) { msg = [r.reg + " landed", "On the ground now"]; if (!trip) { r.done = now; r.why = "landed"; } }
       if (r.air === undefined || up || s.g) r.air = up;
       r.last = { t: now, g: s.g, alt: s.alt, gs: s.gs, lat: s.lat, lon: s.lon }; r.miss = 0;
     } else if (s === null) {
       r.miss = (r.miss || 0) + 1;
       // was flying, now silent twice in a row after being low: most likely landed out of coverage
-      if (r.air === true && r.miss >= 2) { if (r.last && r.last.alt < 4000) { msg = [r.reg + " is no longer heard", "Last heard low, at " + (r.last.alt || 0).toLocaleString("en-US") + " ft. It has probably landed."]; r.done = now; r.why = "landed"; } r.air = false; }
+      if (r.air === true && r.miss >= 2) { if (r.last && r.last.alt < 4000) { msg = [r.reg + " is no longer heard", "Last heard low, at " + (r.last.alt || 0).toLocaleString("en-US") + " ft. It has probably landed."]; if (!trip) { r.done = now; r.why = "landed"; } } r.air = false; }
       else if (r.air === undefined) r.air = false;
     }
     await st.put(k, r);
@@ -800,7 +821,7 @@ export async function handle(req, env, st) {
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 60, feeder: { lastAgeS: FED.at ? Math.round((now - FED.at) / 1000) : null, tails: Object.keys(FED.ac), heard: Object.fromEntries(Object.entries(FED.ac).map(([t, a]) => [t, a ? { cs: String(a.flight || "").trim(), alt: a.alt_baro, gs: a.gs, lat: a.lat == null ? null : Math.round(a.lat * 100) / 100, lon: a.lon == null ? null : Math.round(a.lon * 100) / 100, vr: a.baro_rate } : null])), used: FED.n, refused: FED.bad }, mainSourceRefusedMinAgo: await (async () => { const d = await st.get("adbdown"); return d ? Math.round((now - d) / 60000) : null; })(), guards: { signal: { tiers: SIG_TIER, perMinute: SIG_MIN, perPersonLookups: SIG_USER, held: FEEDN.held }, flightData: { allPerDay: ALL_CAP, usedToday: await allUsed(st, now), perPerson: DAY_CAP, callsPerMonth: MONTH_CALLS, callsThisMonth: await monthUsed(st, now) }, flightAware: { perMonthUSD: FA_LIMIT, perDay: FA_DAY, perMinute: FA_MIN } }, feeds: { day: FEEDN.day, used: FEEDN.n, by: Object.entries(FEEDN.by).reduce((o, [k, v]) => { const kk = k.startsWith("app:") ? "app" : k; o[kk] = { n: (o[kk] ? o[kk].n : 0) + v.n, ok: (o[kk] ? o[kk].ok : 0) + v.ok }; return o; }, {}), budget: Object.fromEntries(FEEDS.map((f) => [f.id, f.budget])), restingMin: Object.fromEntries(Object.entries(FEEDN.cool).map(([k, v]) => [k, Math.max(0, Math.round((v - now) / 60000))])), lastErr: FEEDN.err }, cron: await (async () => { const k = await st.get("cronmark"); return k ? { ageS: Math.round((now - k.at) / 1000), steps: k.steps } : null; })(), faErr: (await st.get("faerr")) || null, fac: [...(await st.list({ prefix: "fac:" }))].map(([k, r]) => ({ k: k.slice(4), nm: r.nm, dep: r.dep, cp: Object.keys(r.cp || {}), push: r.push || null, fb: r.fb || null, last: r.last || null, has: !!(r.v && r.v.flight), out: !!(r.v && r.v.flight && r.v.flight.out_a), off: !!(r.v && r.v.flight && r.v.flight.off_a), standIn: r.si || 0, ageMin: r.at ? Math.round((now - r.at) / 60000) : null, posOnce: r.posOnce || null, posRes: r.posRes || null })), feedPausedMin: Math.max(0, Math.round((((await st.get("feedpause")) || 0) - now) / 60000)), live: [...(await st.list({ prefix: "lv:" }))].map(([k, q]) => ({ k: k.slice(3), ev: Object.keys(q.ev || {}), lastAgeS: q.last ? Math.round((now - q.last.t) / 1000) : null, air: q.last ? !q.last.g : null, polledAgeS: q.polled ? Math.round((now - q.polled) / 1000) : null, nm: q.nm, dep: q.dep, regAt: q.regAt || 0, miss: q.miss || 0, feedErr: q.feedErr == null ? null : q.feedErr, depInMin: Math.round((q.dep - now) / 60000), cs: q.cs || null })), liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faKeySet: !!env.FA_KEY, fa: env.FA_KEY ? faPub((await st.get("fa")) || {}) : null, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 61, feeder: { lastAgeS: FED.at ? Math.round((now - FED.at) / 1000) : null, tails: Object.keys(FED.ac), heard: Object.fromEntries(Object.entries(FED.ac).map(([t, a]) => [t, a ? { cs: String(a.flight || "").trim(), alt: a.alt_baro, gs: a.gs, lat: a.lat == null ? null : Math.round(a.lat * 100) / 100, lon: a.lon == null ? null : Math.round(a.lon * 100) / 100, vr: a.baro_rate } : null])), used: FED.n, refused: FED.bad }, mainSourceRefusedMinAgo: await (async () => { const d = await st.get("adbdown"); return d ? Math.round((now - d) / 60000) : null; })(), guards: { signal: { tiers: SIG_TIER, perMinute: SIG_MIN, perPersonLookups: SIG_USER, held: FEEDN.held }, flightData: { allPerDay: ALL_CAP, usedToday: await allUsed(st, now), perPerson: DAY_CAP, callsPerMonth: MONTH_CALLS, callsThisMonth: await monthUsed(st, now) }, flightAware: { perMonthUSD: FA_LIMIT, perDay: FA_DAY, perMinute: FA_MIN } }, feeds: { day: FEEDN.day, used: FEEDN.n, by: Object.entries(FEEDN.by).reduce((o, [k, v]) => { const kk = k.startsWith("app:") ? "app" : k; o[kk] = { n: (o[kk] ? o[kk].n : 0) + v.n, ok: (o[kk] ? o[kk].ok : 0) + v.ok }; return o; }, {}), budget: Object.fromEntries(FEEDS.map((f) => [f.id, f.budget])), restingMin: Object.fromEntries(Object.entries(FEEDN.cool).map(([k, v]) => [k, Math.max(0, Math.round((v - now) / 60000))])), lastErr: FEEDN.err }, cron: await (async () => { const k = await st.get("cronmark"); return k ? { ageS: Math.round((now - k.at) / 1000), steps: k.steps } : null; })(), faErr: (await st.get("faerr")) || null, fac: [...(await st.list({ prefix: "fac:" }))].map(([k, r]) => ({ k: k.slice(4), nm: r.nm, dep: r.dep, cp: Object.keys(r.cp || {}), push: r.push || null, fb: r.fb || null, last: r.last || null, has: !!(r.v && r.v.flight), out: !!(r.v && r.v.flight && r.v.flight.out_a), off: !!(r.v && r.v.flight && r.v.flight.off_a), standIn: r.si || 0, ageMin: r.at ? Math.round((now - r.at) / 60000) : null, posOnce: r.posOnce || null, posRes: r.posRes || null })), feedPausedMin: Math.max(0, Math.round((((await st.get("feedpause")) || 0) - now) / 60000)), live: [...(await st.list({ prefix: "lv:" }))].map(([k, q]) => ({ k: k.slice(3), ev: Object.keys(q.ev || {}), lastAgeS: q.last ? Math.round((now - q.last.t) / 1000) : null, air: q.last ? !q.last.g : null, polledAgeS: q.polled ? Math.round((now - q.polled) / 1000) : null, nm: q.nm, dep: q.dep, regAt: q.regAt || 0, miss: q.miss || 0, feedErr: q.feedErr == null ? null : q.feedErr, depInMin: Math.round((q.dep - now) / 60000), cs: q.cs || null })), liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faKeySet: !!env.FA_KEY, fa: env.FA_KEY ? faPub((await st.get("fa")) || {}) : null, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
   if (p === "/cron") {
     if (!env.OWNER_CODE || req.headers.get("x-internal") !== env.OWNER_CODE) return J({ error: "notfound" }, 404);
     const mark = { at: now, steps: [] };
