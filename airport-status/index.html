@@ -151,7 +151,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v2.01.0 · Dec 24, 2026';
+const VERSION='beta v2.01.1 · Dec 24, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -817,7 +817,7 @@ const tailNear=(la,lo)=>{let best=null,bd=1e9;for(const c in APLL){const d=miDis
 async function tailSync(push){if(FOL||!relayOn()||!(ocode||uid))return;try{const j=push?await rcall('/tails',{tails}):await rcall('/tails');if(!push&&j.tails&&!tails.length&&j.tails.length){tails=j.tails.map(t=>t.reg);sv('tails',tails)}(j.tails||[]).forEach(t=>{if(t.last&&(!tailD[t.reg]||!tailD[t.reg].t||t.last.t>tailD[t.reg].t))tailD[t.reg]={...t.last,heard:true}})}catch(e){}}
 let tailBusy=false;   // true only while a check is actually running
 async function tailLoad(force){if(FOL||!tails.length||!relayOn()||!(ocode||uid))return;if(!force&&Date.now()-tailAt<2*6e4)return;tailAt=Date.now();tailBusy=true;fl();
-  for(const reg of tails){try{const j=await rcall('/sig?p='+encodeURIComponent('reg/'+reg)),a=(j.ac||[])[0];
+  for(const reg of tails){try{const j=await rcall('/sig?w=1&p='+encodeURIComponent('reg/'+reg)),a=(j.ac||[])[0];
       if(a&&a.lat!=null)tailD[reg]={t:Date.now(),g:a.alt_baro==='ground',alt:a.alt_baro==='ground'?0:Math.round(a.alt_baro||0),gs:Math.round(a.gs||0),lat:a.lat,lon:a.lon,flight:String(a.flight||'').trim(),type:a.t||'',now:true};
       else if(tailD[reg])tailD[reg].now=false;else tailD[reg]={now:false}}catch(e){}}
   tailBusy=false;sv('taild',tailD);fl()}
