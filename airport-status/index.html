@@ -151,7 +151,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v2.02.3 · Dec 27, 2026';
+const VERSION='beta v2.03.0 · Dec 28, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -282,17 +282,22 @@ function segTitle(){
     line=P.length?P.slice(0,2).join('<span style="color:#4a5a85"> \u00b7 </span>')+(P.length>2?'<span style="color:#93a0c4"> +'+(P.length-2)+'</span>':''):'all normal'}
   $('segt').innerHTML='FAA<br><span style="font-size:11px;font-weight:600;color:'+LC[lv]+'">'+line+'</span>';$('segair').style.color=LC[lv];$('segdot').style.background=LC[lv]}
 function tripAp(){
-  const o={},order=[];const add=(c,r,f)=>{c=(c||'').toUpperCase();if(!c)return;if(!o[c]){o[c]={code:c,roles:[],fl:[]};order.push(c)}if(!o[c].roles.includes(r))o[c].roles.push(r);if(!o[c].fl.includes(f))o[c].fl.push(f)};
+  const o={},order=[];const add=(c,r,f)=>{c=(c||'').toUpperCase();if(!c)return;if(!o[c]){o[c]={code:c,roles:[],fl:[],wx:[]};order.push(c)}if(!o[c].roles.includes(r))o[c].roles.push(r);if(!o[c].fl.includes(f))o[c].fl.push(f)};
   try{ordered().map(q=>q.x).forEach(x=>{const f=x.c+' '+x.n;const e=fdata&&fdata.flights&&fdata.flights[x.c+x.n+'_'+x.date];
     const legs=e&&e.legs&&e.legs.length?e.legs:null;
-    if(legs){legs.forEach((l,i)=>{add(l.from,i===0?'Origin':'Transit',f);add(l.to,i===legs.length-1?'Destination':'Transit',f)})}
+    if(legs){legs.forEach((l,i)=>{add(l.from,i===0?'Origin':'Transit',f);add(l.to,i===legs.length-1?'Destination':'Transit',f);
+      // the times you are actually at each airport, for the weather lines (a leg that has already left or arrived needs none)
+      const F=(l.from||'').toUpperCase(),T=(l.to||'').toUpperCase(),a=l.cancelled||l.out_a?null:(l.out_e||l.out_s),b=l.cancelled||l.in_a?null:(l.in_e||l.in_s);
+      if(a&&o[F])o[F].wx.push({k:'Leaving',t:a,ll:l.fll});if(b&&o[T])o[T].wx.push({k:'Arriving',t:b,ll:l.tll})})}
     else{add(x.o,'Origin',f);add(x.d,'Destination',f)}})}catch(e){}
   return order.map(c=>o[c])}
 function tripRows(){const t=tripAp();if(!t.length)return '';
   return '<div class="lbl">Trip airports</div>'+t.map(a=>{
     const ev=items.filter(i=>LV[i.kind]).sort((x,y)=>LV[y.kind]-LV[x.kind]).find(i=>i.code===a.code);
     const k=ev?KIND[ev.kind]:(ok?KIND.ok:{t:'?',bg:'#444',fg:'#fff'});
-    return `<div class="row"><div class="c">${a.code}</div><div class="m"><div class="n">${NAMES[a.code]||''}</div><div class="d">${a.roles.join(' / ')} · ${a.fl.join(', ')}${ev&&ev.d?' · '+ev.d:''}</div></div><span class="pill" style="background:${k.bg};color:${k.fg}">${k.t}</span></div>`}).join('')}
+    // weather for the time you leave or arrive here: official airport forecast first, re-checked every 30 minutes for the whole trip
+    let wxl='';try{wxl=(a.wx||[]).filter(w=>{const t=Date.parse(w.t);return t>Date.now()-30*6e4&&t<Date.now()+84*3600e3}).sort((x,y)=>Date.parse(x.t)-Date.parse(y.t)).map(w=>{const s2=wxState(a.code,w.ll,w.t);if(s2.wait)return '';const h=s2.html!=null?s2.html:`<span style="color:${s2.bad?'#fbbf24':'#dfe7ff'}">${esc(s2.txt)}</span>`;if(/^(loading|not available)/.test(h))return '';return `<div class="d" style="margin-top:3px">${w.k} ${atm(new Date(w.t),a.code)}: ${h}</div>`}).join('')}catch(e){}
+    return `<div class="row"><div class="c">${a.code}</div><div class="m"><div class="n">${NAMES[a.code]||''}</div><div class="d">${a.roles.join(' / ')} · ${a.fl.join(', ')}${ev&&ev.d?' · '+ev.d:''}</div>${wxl}</div><span class="pill" style="background:${k.bg};color:${k.fg}">${k.t}</span></div>`}).join('')}
 function row(i){const k=KIND[i.kind];
   return `<div class="row"><div class="c">${i.code}</div><div class="m"><div class="n">${NAMES[i.code]||''}</div><div class="d">${i.kind==='delay'?String(i.d).replace('\u2191','<b style="color:#fb923c">\u2191</b>').replace('\u2193','<b style="color:#4ade80">\u2193</b>'):i.d}</div></div><span class="pill" style="background:${k.bg};color:${k.fg}">${k.t}</span><button class="st${marks.includes(i.code)?' on':''}" data-m="${i.code}" aria-label="Mark ${i.code}">${marks.includes(i.code)?'\u2605':'\u2606'}</button></div>`}
 function render(){
@@ -473,7 +478,7 @@ const WMO={0:'Clear',1:'Mostly clear',2:'Partly cloudy',3:'Cloudy',45:'Fog',48:'
 const wxc={},wxp={};
 function wxLoad(code,ll){ll=ll||APLL[code];if(!ll||wxp[code])return;const c=wxc[code];if(c&&Date.now()-c.at<30*6e4)return;wxp[code]=1;
   fetch(`https://api.open-meteo.com/v1/forecast?latitude=${ll[0]}&longitude=${ll[1]}&hourly=temperature_2m,weather_code,wind_speed_10m,wind_gusts_10m,precipitation_probability,snowfall&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&timeformat=unixtime&timezone=UTC&forecast_days=4`)
-   .then(r=>r.ok?r.json():Promise.reject()).then(j=>{wxc[code]={at:Date.now(),h:j.hourly};delete wxp[code];fl();showRes();try{$('outl').innerHTML=outlookRows()+wxAheadRows()}catch(e){}}).catch(()=>{wxc[code]={at:Date.now()-25*6e4,err:1};delete wxp[code];fl();showRes()})}
+   .then(r=>r.ok?r.json():Promise.reject()).then(j=>{wxc[code]={at:Date.now(),h:j.hourly};delete wxp[code];fl();showRes();try{$('trip').innerHTML=tripRows();$('outl').innerHTML=outlookRows()+wxAheadRows()}catch(e){}}).catch(()=>{wxc[code]={at:Date.now()-25*6e4,err:1};delete wxp[code];fl();showRes()})}
 // ---- Weather ahead (FAA tab): for each trip or starred airport, the worst stretch of flight-affecting weather in the next 72 hours.
 // Same free forecast the trip cards use. Only weather that can really disturb flights gets a row: thunderstorms, freezing rain,
 // snow, fog, heavy rain, gusts of 40 mph or more. Rain or snow hours count only at 40% chance or more; a single light hour is ignored.
@@ -523,7 +528,7 @@ function wxAt(code,ll,when){const c=wxc[code];if(!c){wxLoad(code,ll);return (ll|
 const tafc={},tafp={};
 const ICAO4=c=>({HNL:'PHNL',OGG:'PHOG',ANC:'PANC',KOA:'PHKO',LIH:'PHLI',SJU:'TJSJ'}[c]||('K'+c));
 function tafLoad(code){if(!code||tafp[code])return;const c=tafc[code];if(c&&Date.now()-c.at<30*6e4)return;tafp[code]=1;
-  fetch('https://aviationweather.gov/api/data/taf?ids='+ICAO4(code)+'&format=json').then(r=>r.ok?r.json():Promise.reject()).then(j=>{tafc[code]={at:Date.now(),f:(j&&j[0]&&j[0].fcsts)||null};delete tafp[code];fl();showRes();try{$('outl').innerHTML=outlookRows()+wxAheadRows()}catch(e){}})
+  fetch('https://aviationweather.gov/api/data/taf?ids='+ICAO4(code)+'&format=json').then(r=>r.ok?r.json():Promise.reject()).then(j=>{tafc[code]={at:Date.now(),f:(j&&j[0]&&j[0].fcsts)||null};delete tafp[code];fl();showRes();try{$('trip').innerHTML=tripRows();$('outl').innerHTML=outlookRows()+wxAheadRows()}catch(e){}})
    .catch(()=>{tafc[code]={at:Date.now(),f:null,err:1};delete tafp[code];fl();showRes()})}
 const WXW={TS:'thunderstorms',SN:'snow',RA:'rain',DZ:'drizzle',FG:'fog',BR:'mist',HZ:'haze',GR:'hail',PL:'ice pellets',SG:'snow grains',IC:'ice crystals',UP:'precipitation',FU:'smoke',SQ:'squalls',GS:'small hail'};
 function wxWords(str){if(!str)return '';return str.split(/\s+/).map(t=>{let p=t.startsWith('-')?'light ':t.startsWith('+')?'heavy ':'';t=t.replace(/^[-+]|^VC/g,'');let fz=/FZ/.test(t)?'freezing ':'',sh=/SH/.test(t)?' showers':'';t=t.replace(/FZ|SH|BL|DR|MI|PR|BC/g,'');const w=[];for(let i=0;i<t.length;i+=2){const k=t.slice(i,i+2);if(WXW[k])w.push(WXW[k])}return w.length?p+fz+w.join(' and ')+sh:''}).filter(Boolean).join(', ')}
