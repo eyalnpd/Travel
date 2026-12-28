@@ -151,7 +151,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v2.04.2 · Dec 28, 2026';
+const VERSION='beta v2.04.3 · Dec 28, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -581,7 +581,7 @@ async function fetchFlight(x,force,manual){const k=x.c+x.n+'_'+x.date,prev=fdata
 async function hopsLoad(x,l){
   // the tail number can come from the flight itself or from its inbound flight (the airline often names it there first)
   const reg=l&&(l.reg||(l.guess&&l.guess.reg)||(l.fa&&l.fa.reg));if(!l||!reg||l.out_a||l.cancelled||!l.out_s)return;const dep=Date.parse(l.out_e||l.out_s),now=Date.now();if(dep-now>16*3600e3||dep-now<-30*6e4)return;
-  if(l.hopsAt&&(l.hopsReg===reg)&&now<(l.hopsNext||0))return;
+  if(l.hopsAt&&(l.hopsReg===reg)&&l.hopsN!=null&&now<(l.hopsNext||0))return;
   try{const data=await adb(`/flights/reg/${String(reg).replace(/ /g,'')}/${x.date}`,{dateLocalRole:'Both'});const T=s=>s?Date.parse(s):0;
     const full=(Array.isArray(data)?data:[]).filter(f=>!f.isCargo).map(slimA).filter(h=>h.ident&&h.ident!==l.ident&&h.out_s&&T(h.out_s)<T(l.out_s)&&T(h.out_s)>T(l.out_s)-18*3600e3)
       .sort((a,b)=>T(a.out_s)-T(b.out_s));
@@ -589,7 +589,9 @@ async function hopsLoad(x,l){
     l.hopsAt=now;l.hopsReg=reg;l.hopsN=(Array.isArray(data)?data.length:-1);const P=l.hops.filter(h=>!h.in_a&&!h.cancelled);
     // one flight left and it ends here: that is the inbound flight, known for certain from the tail number, so hand it to the normal inbound row
     if(P.length===1&&P[0].to===l.from&&!(l.guess&&(l.guess.sure||l.guess.typed))&&!(l.chain&&l.chain.length)){const f1=full.find(h=>h.ident===P[0].ident&&h.out_s===P[0].out_s);if(f1){l.guess=Object.assign({n:1,sure:true},f1);l.guessAt=stamp();l.guessReg=String(l.reg||'')}}
-    if(P.length<2)l.hopsNext=now+24*3600e3;
+    // fewer than two: the feed may simply not have tied the earlier flights to this plane yet, so look again every 45 minutes
+    // until the last flight before yours has left; after that there is nothing more to learn
+    if(P.length<2)l.hopsNext=(P.length&&P[0].out_a)?now+24*3600e3:now+45*6e4;
     else{const nx=Math.min(...P.map(h=>h.out_a?T(h.in_e||h.in_s)+5*6e4:T(h.out_e||h.out_s)+10*6e4).filter(t=>t>now));l.hopsNext=Math.max(now+20*6e4,isFinite(nx)?nx:now+20*6e4)}
   }catch(e){l.hopsAt=now;l.hopsReg=reg;l.hopsN=-2;l.hopsNext=now+20*6e4}}
 // what the row shows: the flights still to come, each one's state, and when the plane should reach you (a late earlier flight
