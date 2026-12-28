@@ -151,7 +151,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v2.04.0 · Dec 28, 2026';
+const VERSION='beta v2.04.1 · Dec 28, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -576,10 +576,10 @@ async function fetchFlight(x,force,manual){const k=x.c+x.n+'_'+x.date,prev=fdata
 // ---- likely inbound plane (estimate) from the arrivals board at the origin
 // ---- "Plane is N flights away". Once the airline has named the plane, look up the other flights that plane makes today before
 // yours. While two or more of them are still to come, the Inbound plane row lists them; when the last one starts, the normal
-// inbound row takes over. Kept lean: one lookup when the plane is known (within 10 hours of departure), then again only when
+// inbound row takes over. Kept lean: one lookup when the plane is known (within 16 hours of departure), then again only when
 // one of those flights is due to leave or land (never sooner than 20 minutes apart), and none once fewer than two remain.
 async function hopsLoad(x,l){
-  if(!l||!l.reg||l.out_a||l.cancelled||!l.out_s)return;const dep=Date.parse(l.out_e||l.out_s),now=Date.now();if(dep-now>10*3600e3||dep-now<-30*6e4)return;
+  if(!l||!l.reg||l.out_a||l.cancelled||!l.out_s)return;const dep=Date.parse(l.out_e||l.out_s),now=Date.now();if(dep-now>16*3600e3||dep-now<-30*6e4)return;
   if(l.hopsAt&&(l.hopsReg===l.reg)&&now<(l.hopsNext||0))return;
   try{const data=await adb(`/flights/reg/${String(l.reg).replace(/ /g,'')}/${x.date}`,{dateLocalRole:'Both'});const T=s=>s?Date.parse(s):0;
     const full=(Array.isArray(data)?data:[]).filter(f=>!f.isCargo).map(slimA).filter(h=>h.ident&&h.ident!==l.ident&&h.out_s&&T(h.out_s)<T(l.out_s)&&T(h.out_s)>T(l.out_s)-18*3600e3)
