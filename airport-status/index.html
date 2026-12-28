@@ -151,7 +151,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v2.03.0 · Dec 28, 2026';
+const VERSION='beta v2.04.0 · Dec 28, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -569,11 +569,37 @@ async function fetchFlight(x,force,manual){const k=x.c+x.n+'_'+x.date,prev=fdata
     let legs=all.filter(l=>(!x.o||l.from===x.o)&&(!x.d||l.to===x.d));legs.sort((p,q)=>p.out_s<q.out_s?-1:1);
     if(x.o&&x.d){const ex=x.dep?legs.filter(l=>l.out_s===x.dep):[];legs=(ex.length?ex:legs).slice(0,1);if(!legs.length){if(prev&&prev.legs){fdata.flights[k]=Object.assign({},prev,{checked:stamp()});sv('fcache',fdata.flights);return}legs=[]}}
     else{if(!legs.length)legs=all.slice().sort((p,q)=>p.out_s<q.out_s?-1:1);legs=legs.slice(0,3)}
-    legs.forEach(l=>{const o=((prev&&prev.legs)||[]).find(p=>p.from===l.from&&p.to===l.to);if(o){l.chain=o.chain;l.guess=o.guess;l.guessAt=o.guessAt;l.guessReg=o.guessReg;l.inbTry=o.inbTry;l.inbSkip=o.inbSkip;l.fa=o.fa;l.faRecAt=o.faRecAt;l.faAt=o.faAt;l.faInb=o.faInb;faFill(l);l.swap=o.swap;l.inbWas=o.inbWas;l.inbLocal=o.inbLocal;l.inbAt=o.inbAt;l.regSig=o.regSig;l.inbPosted=o.inbPosted;if(!l.reg)l.reg=o.reg;l.gate0=o.gate0||o.gate_o||null}if(!l.gate0&&l.gate_o)l.gate0=l.gate_o});
-    fdata.flights[k]={legs,checked:stamp(),shared:Math.round((adb.shMax||0)/60)};adb.shMax=0;for(const l of legs){typedOff(l);await guessInbound(x,l);await refreshInbound(x,l)}}
+    legs.forEach(l=>{const o=((prev&&prev.legs)||[]).find(p=>p.from===l.from&&p.to===l.to);if(o){l.chain=o.chain;l.hops=o.hops;l.hopsAt=o.hopsAt;l.hopsReg=o.hopsReg;l.hopsNext=o.hopsNext;l.guess=o.guess;l.guessAt=o.guessAt;l.guessReg=o.guessReg;l.inbTry=o.inbTry;l.inbSkip=o.inbSkip;l.fa=o.fa;l.faRecAt=o.faRecAt;l.faAt=o.faAt;l.faInb=o.faInb;faFill(l);l.swap=o.swap;l.inbWas=o.inbWas;l.inbLocal=o.inbLocal;l.inbAt=o.inbAt;l.regSig=o.regSig;l.inbPosted=o.inbPosted;if(!l.reg)l.reg=o.reg;l.gate0=o.gate0||o.gate_o||null}if(!l.gate0&&l.gate_o)l.gate0=l.gate_o});
+    fdata.flights[k]={legs,checked:stamp(),shared:Math.round((adb.shMax||0)/60)};adb.shMax=0;for(const l of legs){typedOff(l);await guessInbound(x,l);await refreshInbound(x,l);await hopsLoad(x,l)}}
   catch(e){fdata.flights[k]=prev&&prev.legs?Object.assign({},prev,{warn:emsg(e)}):{error:emsg(e),checked:stamp()}}
   sv('fcache',fdata.flights);if(offDirty){offDirty=false;sv('apoff',OFF)}}
 // ---- likely inbound plane (estimate) from the arrivals board at the origin
+// ---- "Plane is N flights away". Once the airline has named the plane, look up the other flights that plane makes today before
+// yours. While two or more of them are still to come, the Inbound plane row lists them; when the last one starts, the normal
+// inbound row takes over. Kept lean: one lookup when the plane is known (within 10 hours of departure), then again only when
+// one of those flights is due to leave or land (never sooner than 20 minutes apart), and none once fewer than two remain.
+async function hopsLoad(x,l){
+  if(!l||!l.reg||l.out_a||l.cancelled||!l.out_s)return;const dep=Date.parse(l.out_e||l.out_s),now=Date.now();if(dep-now>10*3600e3||dep-now<-30*6e4)return;
+  if(l.hopsAt&&(l.hopsReg===l.reg)&&now<(l.hopsNext||0))return;
+  try{const data=await adb(`/flights/reg/${String(l.reg).replace(/ /g,'')}/${x.date}`,{dateLocalRole:'Both'});const T=s=>s?Date.parse(s):0;
+    const full=(Array.isArray(data)?data:[]).filter(f=>!f.isCargo).map(slimA).filter(h=>h.ident&&h.ident!==l.ident&&h.out_s&&T(h.out_s)<T(l.out_s)&&T(h.out_s)>T(l.out_s)-18*3600e3)
+      .sort((a,b)=>T(a.out_s)-T(b.out_s));
+    l.hops=full.map(h=>({ident:h.ident,from:h.from,to:h.to,out_s:h.out_s,out_e:h.out_e,out_a:h.out_a,in_s:h.in_s,in_e:h.in_e,in_a:h.in_a,cancelled:h.cancelled}));
+    l.hopsAt=now;l.hopsReg=l.reg;const P=l.hops.filter(h=>!h.in_a&&!h.cancelled);
+    // one flight left and it ends here: that is the inbound flight, known for certain from the tail number, so hand it to the normal inbound row
+    if(P.length===1&&P[0].to===l.from&&!(l.guess&&(l.guess.sure||l.guess.typed))&&!(l.chain&&l.chain.length)){const f1=full.find(h=>h.ident===P[0].ident&&h.out_s===P[0].out_s);if(f1){l.guess=Object.assign({n:1,sure:true},f1);l.guessAt=stamp();l.guessReg=String(l.reg||'')}}
+    if(P.length<2)l.hopsNext=now+24*3600e3;
+    else{const nx=Math.min(...P.map(h=>h.out_a?T(h.in_e||h.in_s)+5*6e4:T(h.out_e||h.out_s)+10*6e4).filter(t=>t>now));l.hopsNext=Math.max(now+20*6e4,isFinite(nx)?nx:now+20*6e4)}
+  }catch(e){l.hopsAt=now;l.hopsReg=l.reg;l.hopsNext=now+20*6e4}}
+// what the row shows: the flights still to come, each one's state, and when the plane should reach you (a late earlier flight
+// pushes the later ones: at least 30 minutes on the ground between flights is assumed)
+function hopsView(l){const T=s=>s?Date.parse(s):0,P=(l.hops||[]).filter(h=>!h.in_a&&!h.cancelled);if(P.length<2||P[P.length-1].out_a||l.out_a||(l.hopsReg&&l.reg&&l.hopsReg!==l.reg))return null;
+  if(P[P.length-1].to!==l.from)return null;   // the last flight must end where yours starts, otherwise the list is not the way to you
+  let prev=0,due=0;const rows=P.map((h,i)=>{const dur=T(h.in_s)-T(h.out_s),own=h.out_a?(h.in_e&&h.in_s?T(h.in_e)-T(h.in_s):T(h.out_a)-T(h.out_s)):(h.out_e?T(h.out_e)-T(h.out_s):0);
+    const depE=Math.max(T(h.out_a||h.out_e||h.out_s),prev?prev+30*6e4:0),arrE=h.out_a?(T(h.in_e)||T(h.out_a)+dur):Math.max(T(h.in_e||h.in_s),depE+dur);prev=arrE;due=arrE;
+    const dl=Math.round((arrE-T(h.in_s))/6e4);return {h,i,dl,st:h.out_a?'air':dl>=15?'late':(i===0?'ok':'sched')}});
+  const last=P[P.length-1],delay=Math.round((due-T(last.in_s))/6e4),turn=Math.round((T(l.out_e||l.out_s)-due)/6e4);
+  return {n:P.length,rows,due,delay:delay>=15?delay:0,turn}}
 async function guessInbound(x,l){
   if(l.out_a||l.cancelled||(l.chain&&l.chain.length)||!l.from||!l.out_s)return;
   const dep=Date.parse(l.out_e||l.out_s),mins=(dep-Date.now())/6e4;if(mins>360||mins<-30)return;
@@ -1037,7 +1063,13 @@ function signals(x,l,cmap){const R=[],k=fkey(x),hr=(t,c)=>{const d=new Date(t);i
   // plane
   if(l.out_a){const nw=l.reg?acLine(l.reg,{from:l.to,fll:l.tll},l.hex):'';R.push(['g','Plane',PC('air','Flight in progress'),'Departed '+tm(l.out_a,l.from)+' \u00b7 lands '+tm(l.in_e||l.in_s,l.to)+(nw?'<br>'+nw:'')+([l.type,l.reg].filter(Boolean).length?'<br>'+[l.type,l.reg].filter(Boolean).join(' \u00b7 '):'')])}
   else{const g=l.regSig?null:((l.chain&&l.chain[0])||l.guess),reg=l.regSig||l.reg||(g&&g.reg),hex=l.hex||(g&&g.hex),now=reg&&!(g&&g.in_a)?acLine(reg,l,hex):'';
-    if(g){const id=g.ident.replace(/^([A-Z0-9]{2})(\d)/,'$1 $2'),due=Date.parse(g.in_e||g.in_s),turn=(depT(l)-due)/6e4,lm=inbLate(g),est=g.sure||(l.chain&&l.chain[0])?'':' \u00b7 estimate';
+    const HV=(()=>{try{return hopsView(l)}catch(e){return null}})();
+    if(HV){const c=HV.turn<5?'r':HV.turn<25?'o':HV.delay||HV.turn<45?'y':'g',col=SC[c],G='#4ade80',A='#fbbf24',sp=s=>s.replace(/^([A-Z0-9]{2})(\d)/,'$1 $2');
+      const ls=HV.rows.map(r=>`<span style="color:#dfe7ff">${r.i+1}. ${esc(sp(r.h.ident))} ${r.h.from||'?'} \u2192 ${r.h.to||'?'}</span> \u00b7 ${tm(r.h.out_a||r.h.out_e||r.h.out_s,r.h.from)}\u2013${tm(r.h.in_e||r.h.in_s,r.h.to)} \u00b7 ${r.st==='air'?`<b style="color:${G}">in the air</b>`:r.st==='late'?`<b style="color:${A}">${r.dl} min delayed</b>`:r.st==='ok'?`<b style="color:${G}">on schedule</b>`:'scheduled'}`);
+      const bt=HV.turn<0?'after your departure time':(HV.turn<25?'only ':'')+(HV.turn>=120?mins(HV.turn):HV.turn+' min')+' before you leave';
+      const l1=`<span style="font-size:13px;font-weight:700;color:${col}">Due here ${atm(new Date(HV.due),l.from)} <span style="font-size:11px;font-weight:600;color:#fbbf24">est.</span> \u00b7 ${bt}</span>`;
+      R.push([c,'Inbound plane','Plane is '+HV.n+' flights away \u00b7 <b style="color:'+(HV.delay?A:G)+'">'+(HV.delay?HV.delay+' min delayed':'on schedule')+'</b>',[...ls,l1,[l.type,reg?'Tail '+reg:''].filter(Boolean).join(' \u00b7 '),'Found automatically'].filter(Boolean).join('<br>')])}
+    else if(g){const id=g.ident.replace(/^([A-Z0-9]{2})(\d)/,'$1 $2'),due=Date.parse(g.in_e||g.in_s),turn=(depT(l)-due)/6e4,lm=inbLate(g),est=g.sure||(l.chain&&l.chain[0])?'':' \u00b7 estimate';
       const gate=g.gate_d?' at Gate '+GV(g.gate_d):'';
       {const assumed=!g.in_a&&!!(g.out_a||g.sigAir)&&inbDone(g),landed=!!g.in_a||assumed,la=Date.parse(g.in_a||g.in_e||g.in_s),buf=Math.round((depT(l)-la)/6e4);
         const c=landed?'g':!isNaN(turn)&&turn<5?'r':!isNaN(turn)&&turn<25?'o':lm?'y':(!g.out_a&&due&&Date.now()>due+5*6e4)?'y':'g',col=SC[c];
