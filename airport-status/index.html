@@ -151,7 +151,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v2.04.3 · Dec 28, 2026';
+const VERSION='beta v2.04.4 · Dec 28, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -569,7 +569,7 @@ async function fetchFlight(x,force,manual){const k=x.c+x.n+'_'+x.date,prev=fdata
     let legs=all.filter(l=>(!x.o||l.from===x.o)&&(!x.d||l.to===x.d));legs.sort((p,q)=>p.out_s<q.out_s?-1:1);
     if(x.o&&x.d){const ex=x.dep?legs.filter(l=>l.out_s===x.dep):[];legs=(ex.length?ex:legs).slice(0,1);if(!legs.length){if(prev&&prev.legs){fdata.flights[k]=Object.assign({},prev,{checked:stamp()});sv('fcache',fdata.flights);return}legs=[]}}
     else{if(!legs.length)legs=all.slice().sort((p,q)=>p.out_s<q.out_s?-1:1);legs=legs.slice(0,3)}
-    legs.forEach(l=>{const o=((prev&&prev.legs)||[]).find(p=>p.from===l.from&&p.to===l.to);if(o){l.chain=o.chain;l.hops=o.hops;l.hopsAt=o.hopsAt;l.hopsReg=o.hopsReg;l.hopsNext=o.hopsNext;l.hopsN=o.hopsN;l.guess=o.guess;l.guessAt=o.guessAt;l.guessReg=o.guessReg;l.inbTry=o.inbTry;l.inbSkip=o.inbSkip;l.fa=o.fa;l.faRecAt=o.faRecAt;l.faAt=o.faAt;l.faInb=o.faInb;faFill(l);l.swap=o.swap;l.inbWas=o.inbWas;l.inbLocal=o.inbLocal;l.inbAt=o.inbAt;l.regSig=o.regSig;l.inbPosted=o.inbPosted;if(!l.reg)l.reg=o.reg;l.gate0=o.gate0||o.gate_o||null}if(!l.gate0&&l.gate_o)l.gate0=l.gate_o});
+    legs.forEach(l=>{const o=((prev&&prev.legs)||[]).find(p=>p.from===l.from&&p.to===l.to);if(o){l.chain=o.chain;l.hops=o.hops;l.hopsAt=o.hopsAt;l.hopsReg=o.hopsReg;l.hopsNext=o.hopsNext;l.hopsN=o.hopsN;l.guess=o.guess;l.guessAt=o.guessAt;l.guessReg=o.guessReg;l.inbTry=o.inbTry;l.inbSkip=o.inbSkip;l.fa=o.fa;l.faRecAt=o.faRecAt;l.faAt=o.faAt;l.faInb=o.faInb;faFill(l);l.swap=o.swap;l.inbWas=o.inbWas;l.inbLocal=o.inbLocal;l.inbAt=o.inbAt;l.regSig=o.regSig;l.inbPosted=o.inbPosted;regHold(l,o);l.gate0=o.gate0||o.gate_o||null}if(!l.gate0&&l.gate_o)l.gate0=l.gate_o});
     fdata.flights[k]={legs,checked:stamp(),shared:Math.round((adb.shMax||0)/60)};adb.shMax=0;for(const l of legs){typedOff(l);await guessInbound(x,l);await refreshInbound(x,l);await hopsLoad(x,l)}}
   catch(e){fdata.flights[k]=prev&&prev.legs?Object.assign({},prev,{warn:emsg(e)}):{error:emsg(e),checked:stamp()}}
   sv('fcache',fdata.flights);if(offDirty){offDirty=false;sv('apoff',OFF)}}
@@ -660,6 +660,17 @@ const inbDue=g=>{if(!g||!g.ident||inbDone(g))return 0;const now=Date.now(),out=D
 // the free feed cannot be read by a web page directly, so ask through the relay
 const sigGet=async q=>{if(relayOn()&&(ocode||uid))return await rcall('/sig?p='+encodeURIComponent(q));const r=await fetch('https://api.adsb.lol/v2/'+q);if(!r.ok)throw new Error('feed');return await r.json()};
 // second source (FlightAware, through the relay): only fills what the first source left empty
+// The main flight feed sometimes puts the wrong plane on a flight. A tail it changes is taken only when a second source
+// (the second flight source, or the plane signal) names the same tail; until then the app keeps the plane it had and says nothing.
+function regHold(l,o){const nn=t=>String(t||'').toUpperCase().replace(/[^A-Z0-9]/g,''),fa=l.fa&&l.fa.reg,feed=l.reg,had=o.regOk||fa||o.reg;
+  const ok=r=>nn(r)===nn(fa)||nn(r)===nn(l.regSig);
+  if(!feed)l.reg=had||l.reg;
+  else if(had&&nn(feed)!==nn(had)&&!ok(feed)){l.regAlt=feed;l.reg=had;
+    // an earlier version may already have switched to the feed's plane: undo that
+    if(l.swap&&!l.swap.sig)l.swap=null;if(l.guess&&l.guess.reg&&nn(l.guess.reg)!==nn(had)){l.guess=null;l.guessAt=null;l.chain=null;l.inbLocal=null}
+    if(l.hopsReg&&nn(l.hopsReg)!==nn(had)){l.hops=null;l.hopsAt=0;l.hopsN=null}}
+  else l.regAlt=null;
+  l.regOk=l.reg}
 function faFill(l){const f=l&&l.fa;if(!f)return;if(!l.gate_o&&f.gate_o)l.gate_o=f.gate_o;if(!l.gate_d&&f.gate_d)l.gate_d=f.gate_d;if(!l.term_o&&f.term_o)l.term_o=f.term_o;if(!l.term_d&&f.term_d)l.term_d=f.term_d;if(!l.belt&&f.bag)l.belt=f.bag;if(!l.reg&&f.reg)l.reg=f.reg;if(f.out_a){const a=Date.parse(f.out_a),b=l.out_a?Date.parse(l.out_a):0;if(a&&(!b||Math.abs(a-b)>=3*6e4)){l.out_a=f.out_a;l.faOut=1;if(l.out_s)l.dep_delay=Math.round((a-Date.parse(l.out_s))/1000)}if(l.faOut&&f.in_e&&!l.in_a)l.in_e=f.in_e}
   // before departure: when the main source has only the scheduled arrival, take the second source's estimate if that look is recent (under 2 hours old)
   else if(f.in_e&&!l.out_a&&!l.in_a&&l.faRecAt&&Date.now()-l.faRecAt<120*6e4&&(!l.in_e||l.in_e===l.in_s)&&Math.abs(Date.parse(f.in_e)-Date.parse(l.in_s||f.in_e))>=3*6e4){l.in_e=f.in_e;l.faIn=1}if(f.in_a&&l.in_a&&Math.abs(Date.parse(f.in_a)-Date.parse(l.in_a))>=3*6e4)l.in_a=f.in_a}
