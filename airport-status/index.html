@@ -151,7 +151,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v2.02.1 · Dec 27, 2026';
+const VERSION='beta v2.02.2 · Dec 27, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -487,6 +487,9 @@ function wxAhead(c,h){const now=Date.now()/1000,end=now+72*3600,ts=h.time||[],hz
     if([95,96,99].includes(k)&&wet){sev=2;type='ts'}else if([56,57,66,67].includes(k)&&wet){sev=2;type='fz'}else if([73,75,86].includes(k)&&wet){sev=2;type='sn'}else if([71,77,85].includes(k)&&wet){sev=1;type='sn'}
     else if(k===48){sev=1;type='fzfg'}else if(k===45){sev=1;type='fg'}else if([65,82].includes(k)&&wet){sev=1;type='ra'}
     if(g>=50){sev=2;type=type||'wind'}else if(g>=40){sev=Math.max(sev,1);type=type||'wind'}
+    // physical sanity check on the model itself: no snow above 36\u00b0F, nothing "freezing" above 34\u00b0F. Such an hour is dropped
+    // (a strong gust in the same hour still counts as wind).
+    if((type==='sn'&&T>36)||((type==='fz'||type==='fzfg')&&T>34)){if(g>=40){type='wind';sev=g>=50?2:1}else continue}
     if(!sev)continue;
     let said=tafSays(c,t,type);
     if(said===false&&type!=='wind'&&g>=40&&tafSays(c,t,'wind')){type='wind';sev=g>=50?2:1;said=true}   // the official forecast has the wind but not the snow/rain/fog: keep only the wind
