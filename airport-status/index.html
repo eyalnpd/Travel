@@ -151,7 +151,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v2.02.0 · Dec 27, 2026';
+const VERSION='beta v2.02.1 · Dec 27, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -476,12 +476,23 @@ function wxLoad(code,ll){ll=ll||APLL[code];if(!ll||wxp[code])return;const c=wxc[
 // ---- Weather ahead (FAA tab): for each trip or starred airport, the worst stretch of flight-affecting weather in the next 72 hours.
 // Same free forecast the trip cards use. Only weather that can really disturb flights gets a row: thunderstorms, freezing rain,
 // snow, fog, heavy rain, gusts of 40 mph or more. Rain or snow hours count only at 40% chance or more; a single light hour is ignored.
-function wxAhead(c,h){const now=Date.now()/1000,end=now+72*3600,ts=h.time||[],hz=[];
+// One forecast model alone is not proof. For the hours the airport's own official forecast (TAF, about the next 24-30 hours)
+// covers, a hazard is shown only if that official forecast says the same thing. Beyond it, or when there is no official forecast,
+// the model is all there is, so the row can only ever say "Possible", never "Likely delays".
+function tafSays(c,t,type){const k=tafc[c];if(!k||!k.f||!k.f.length)return null;const lo=Math.min(...k.f.map(f=>f.timeFrom)),hi=Math.max(...k.f.map(f=>f.timeTo));if(t<lo||t>=hi)return null;
+  const cov=k.f.filter(f=>f.timeFrom<=t&&t<f.timeTo),wx=cov.map(f=>f.wxString||'').join(' '),gk=Math.max(0,...cov.map(f=>f.wgst||0)),wk=Math.max(0,...cov.map(f=>f.wspd||0)),vis=Math.min(99,...cov.map(f=>f.visib==null?99:(String(f.visib).includes('+')?99:+f.visib)));
+  return type==='sn'?/SN|PL|SG/.test(wx):type==='fz'?/FZ/.test(wx):type==='ts'?/TS/.test(wx):(type==='fg'||type==='fzfg')?(/FG/.test(wx)||vis<=1):type==='ra'?/RA/.test(wx):type==='wind'?(gk>=30||wk>=26):false}
+function wxAhead(c,h){const now=Date.now()/1000,end=now+72*3600,ts=h.time||[],hz=[];const tk=tafc[c];if(!tk){tafLoad(c);return null}if(Date.now()-tk.at>30*6e4)tafLoad(c);
   for(let i=0;i<ts.length;i++){const t=ts[i];if(t+3600<now||t>end)continue;const k=h.weather_code[i],g=(h.wind_gusts_10m||[])[i]||0,pp=(h.precipitation_probability||[])[i],T=h.temperature_2m[i],wet=pp==null||pp>=40;let sev=0,type='';
     if([95,96,99].includes(k)&&wet){sev=2;type='ts'}else if([56,57,66,67].includes(k)&&wet){sev=2;type='fz'}else if([73,75,86].includes(k)&&wet){sev=2;type='sn'}else if([71,77,85].includes(k)&&wet){sev=1;type='sn'}
     else if(k===48){sev=1;type='fzfg'}else if(k===45){sev=1;type='fg'}else if([65,82].includes(k)&&wet){sev=1;type='ra'}
     if(g>=50){sev=2;type=type||'wind'}else if(g>=40){sev=Math.max(sev,1);type=type||'wind'}
-    if(sev)hz.push({t,sev,type,g,T,sn:(h.snowfall||[])[i]||0})}
+    if(!sev)continue;
+    let said=tafSays(c,t,type);
+    if(said===false&&type!=='wind'&&g>=40&&tafSays(c,t,'wind')){type='wind';sev=g>=50?2:1;said=true}   // the official forecast has the wind but not the snow/rain/fog: keep only the wind
+    if(said===false)continue;                // the official forecast covers this hour and does not agree: not shown
+    if(said===null)sev=1;                    // nothing official to confirm it: "Possible" at most
+    hz.push({t,sev,type,g,T,sn:type==='sn'?(h.snowfall||[])[i]||0:0,ok:said===true})}
   if(!hz.length)return null;
   const wins=[];let cur=null;for(const x of hz){if(cur&&x.t-cur.t1<=3*3600){cur.t1=x.t;cur.hs.push(x)}else{cur={t0:x.t,t1:x.t,hs:[x]};wins.push(cur)}}
   wins.forEach(w=>{w.sev=Math.max(...w.hs.map(x=>x.sev));w.len=w.hs.length});
@@ -494,11 +505,11 @@ function wxAhead(c,h){const now=Date.now()/1000,end=now+72*3600,ts=h.time||[],hz
   const dz=d=>{const o={weekday:'short',day:'numeric',month:'short'};try{const q=TZ[c]?new Intl.DateTimeFormat('en-GB',{...o,timeZone:TZ[c]}):OFF[c]!=null?new Intl.DateTimeFormat('en-GB',{...o,timeZone:'UTC'}):new Intl.DateTimeFormat('en-GB',o);const dd=!TZ[c]&&OFF[c]!=null?new Date(d.getTime()+OFF[c]*6e4):d;const P={};q.formatToParts(dd).forEach(x=>P[x.type]=x.value);return P.weekday+' '+P.day+' '+P.month}catch(e){return ''}};
   const d0=new Date(b.t0*1000),d1=new Date((b.t1+3600)*1000),started=b.t0<=now;
   const when=(started?'Now until '+(dz(d1)!==dz(new Date())?dz(d1)+', ':'')+atm(d1,c):dz(d0)+', '+atm(d0,c)+'\u2013'+(dz(d1)!==dz(d0)?dz(d1)+', ':'')+atm(d1,c))+' '+c+' time';
-  return {c,sev:b.sev,t0:b.t0,what:what+(ex.length?', '+ex.join(', '):''),when}}
+  return {c,sev:b.sev,t0:b.t0,what:what+(ex.length?', '+ex.join(', '):''),when,ok:b.hs.some(x=>x.ok)}}
 function wxAheadRows(){const codes=tripAp().map(a=>a.code);marks.forEach(c=>{if(!codes.includes(c))codes.push(c)});const rows=[];
   for(const c of codes.slice(0,8)){if(!APLL[c])continue;const w=wxc[c];if(!w||Date.now()-w.at>30*6e4)wxLoad(c);if(!w||w.err||!w.h)continue;const r=wxAhead(c,w.h);if(r)rows.push(r)}
   if(!rows.length)return '';rows.sort((a,b)=>b.sev-a.sev||a.t0-b.t0);
-  return '<div class="lbl">Weather ahead (next 72 hours)</div>'+rows.map(r=>{const col=r.sev>1?'#ff6b6b':'#fbbf24';return `<div class="row" style="display:flex;align-items:center;gap:12px;padding:10px 14px"><b style="font-size:17px;min-width:44px;color:${col}">${r.c}</b><div style="flex:1;font-size:13px;line-height:1.35"><div style="color:#dfe7ff">${esc(r.what)}</div><div style="color:#93a0c4">${esc(r.when)}</div></div><span style="font-size:12px;font-weight:700;color:${col}">${r.sev>1?'Likely delays':'Possible'}</span></div>`}).join('')+'<div style="font-size:11.5px;color:#6f7da3;padding:6px 14px 2px">Your trip airports and starred airports only \u00b7 shown only when weather could affect flights</div>'}
+  return '<div class="lbl">Weather ahead (next 72 hours)</div>'+rows.map(r=>{const col=r.sev>1?'#ff6b6b':'#fbbf24';return `<div class="row" style="display:flex;align-items:center;gap:12px;padding:10px 14px"><b style="font-size:17px;min-width:44px;color:${col}">${r.c}</b><div style="flex:1;font-size:13px;line-height:1.35"><div style="color:#dfe7ff">${esc(r.what)}</div><div style="color:#93a0c4">${esc(r.when)}</div><div style="color:#6f7da3;font-size:11.5px">${r.ok?'Confirmed by the airport\u2019s official forecast':'Forecast model only, not yet in the official airport forecast'}</div></div><span style="font-size:12px;font-weight:700;color:${col}">${r.sev>1?'Likely delays':'Possible'}</span></div>`}).join('')+'<div style="font-size:11.5px;color:#6f7da3;padding:6px 14px 2px">Your trip airports and starred airports only \u00b7 shown only when weather could affect flights</div>'}
 function wxAt(code,ll,when){const c=wxc[code];if(!c){wxLoad(code,ll);return (ll||APLL[code])?'loading\u2026':'not available'}if(c.err||!c.h){wxLoad(code,ll);return 'not available'}
   if(Date.now()-c.at>30*6e4)wxLoad(code,ll);
   const t=Math.max(Date.now(),Date.parse(when)||Date.now())/1000,ts=c.h.time;let i=0;for(let k=0;k<ts.length;k++)if(Math.abs(ts[k]-t)<Math.abs(ts[i]-t))i=k;
@@ -508,7 +519,7 @@ function wxAt(code,ll,when){const c=wxc[code];if(!c){wxLoad(code,ll);return (ll|
 const tafc={},tafp={};
 const ICAO4=c=>({HNL:'PHNL',OGG:'PHOG',ANC:'PANC',KOA:'PHKO',LIH:'PHLI',SJU:'TJSJ'}[c]||('K'+c));
 function tafLoad(code){if(!code||tafp[code])return;const c=tafc[code];if(c&&Date.now()-c.at<30*6e4)return;tafp[code]=1;
-  fetch('https://aviationweather.gov/api/data/taf?ids='+ICAO4(code)+'&format=json').then(r=>r.ok?r.json():Promise.reject()).then(j=>{tafc[code]={at:Date.now(),f:(j&&j[0]&&j[0].fcsts)||null};delete tafp[code];fl();showRes()})
+  fetch('https://aviationweather.gov/api/data/taf?ids='+ICAO4(code)+'&format=json').then(r=>r.ok?r.json():Promise.reject()).then(j=>{tafc[code]={at:Date.now(),f:(j&&j[0]&&j[0].fcsts)||null};delete tafp[code];fl();showRes();try{$('outl').innerHTML=outlookRows()+wxAheadRows()}catch(e){}})
    .catch(()=>{tafc[code]={at:Date.now(),f:null,err:1};delete tafp[code];fl();showRes()})}
 const WXW={TS:'thunderstorms',SN:'snow',RA:'rain',DZ:'drizzle',FG:'fog',BR:'mist',HZ:'haze',GR:'hail',PL:'ice pellets',SG:'snow grains',IC:'ice crystals',UP:'precipitation',FU:'smoke',SQ:'squalls',GS:'small hail'};
 function wxWords(str){if(!str)return '';return str.split(/\s+/).map(t=>{let p=t.startsWith('-')?'light ':t.startsWith('+')?'heavy ':'';t=t.replace(/^[-+]|^VC/g,'');let fz=/FZ/.test(t)?'freezing ':'',sh=/SH/.test(t)?' showers':'';t=t.replace(/FZ|SH|BL|DR|MI|PR|BC/g,'');const w=[];for(let i=0;i<t.length;i+=2){const k=t.slice(i,i+2);if(WXW[k])w.push(WXW[k])}return w.length?p+fz+w.join(' and ')+sh:''}).filter(Boolean).join(', ')}
