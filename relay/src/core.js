@@ -179,6 +179,21 @@ function faaState(ev) {
 }
 const t12 = (o) => { const m = /(\d\d):(\d\d)/.exec(((o && o.local) || "").split(" ")[1] || ""); if (!m) return ""; return m[1] + ":" + m[2]; };   // 24-hour, like everywhere in the app
 const fk = (f) => f.c + f.n + "_" + f.date;
+// The person tapped Refresh and their app got this answer: remember its times as seen, so the background check does not
+// send a notification for a change they are already looking at.
+async function markSeen(st, id, fm, bodyTxt) {
+  try {
+    const tr = await st.get("t:" + id), f = ((tr && tr.flights) || []).find((q) => q.c === fm[1] && q.n === fm[2] && q.date === fm[3]);
+    if (!f) return;
+    const list = JSON.parse(bodyTxt); if (!Array.isArray(list)) return;
+    const dep = Date.parse(f.dep) || 0, L = list.filter((x) => !x.isCargo && x.departure && x.arrival && (x.departure.airport || {}).iata === f.o && (x.arrival.airport || {}).iata === f.d);
+    const x = L.filter((q) => utc(q.departure.scheduledTime) === dep)[0] || L[0];
+    if (!x) return;
+    const A = (await st.get("a:" + id)) || {}, s = A[fk(f)] || {}, D = x.departure, R = x.arrival;
+    s.nDep = utc(D.revisedTime) || utc(D.scheduledTime) || dep; s.nArr = utc(R.revisedTime) || utc(R.scheduledTime) || 0;
+    if (D.gate) s.gate = D.gate; s.seen = true; A[fk(f)] = s; await st.put("a:" + id, A);
+  } catch (e) {}
+}
 async function runAlerts(env, st, now) {
   const evb = MEM.get("faa:events");
   let fs = null;
@@ -246,12 +261,13 @@ async function runAlerts(env, st, now) {
         s.arrE = utc(R.revisedTime) || utc(R.scheduledTime) || Date.parse(f.arr) || 0;
         if (/^Cancel/.test(st0)) { if (!s.cancelled) msgs.push([nm + " cancelled", f.o + " to " + f.d]); s.cancelled = true; continue; }
         if (["Departed", "EnRoute", "Approaching", "Arrived", "Diverted"].includes(st0)) { s.depd = true; continue; }
-        const base = s.nDep || sch;
-        if (Math.abs(depE - base) >= 10 * 60000) {
-          const d = Math.round((depE - sch) / 60000);
-          msgs.push([nm + (d >= 10 ? " delayed" : " time changed"), "Now departs " + f.o + " " + t12(D.revisedTime || D.scheduledTime) + (d ? " (" + (d > 0 ? "+" : "\u2212") + Math.abs(d) + " min)" : " (back on schedule)")]);
-          s.nDep = depE;
-        }
+        // every change of time is told: departure and arrival, from 1 minute. A time this person already saw by tapping
+        // Refresh was stored by the app's own request (markSeen), so it is not told again.
+        const base = s.nDep || sch, schA = utc(R.scheduledTime) || 0, baseA = s.nArr || schA, parts = [];
+        const dm = Math.round((depE - sch) / 60000), am = schA ? Math.round((s.arrE - schA) / 60000) : 0, sg = (d) => (d ? " (" + (d > 0 ? "+" : "\u2212") + Math.abs(d) + " min)" : " (back on schedule)");
+        if (Math.abs(depE - base) >= 60000) { parts.push("Departs " + f.o + " " + t12(D.revisedTime || D.scheduledTime) + sg(dm)); s.nDep = depE; }
+        if (schA && s.arrE && Math.abs(s.arrE - baseA) >= 60000) { parts.push("Arrives " + f.d + " " + t12(R.revisedTime || R.scheduledTime) + sg(am)); s.nArr = s.arrE; }
+        if (parts.length) msgs.push([nm + (dm >= 10 || am >= 10 ? " delayed" : " time changed"), parts.join(" \u00b7 ")]);
         if (D.gate && D.gate !== s.gate) { if (s.seen) msgs.push([nm + (s.gate ? " gate changed" : " gate assigned"), (s.gate ? s.gate + " \u2192 " : "Gate ") + D.gate + " at " + f.o]); s.gate = D.gate; }
         s.seen = true;
       }
@@ -838,7 +854,7 @@ export async function handle(req, env, st) {
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 65, feeder: { lastAgeS: FED.at ? Math.round((now - FED.at) / 1000) : null, tails: Object.keys(FED.ac), heard: Object.fromEntries(Object.entries(FED.ac).map(([t, a]) => [t, a ? { cs: String(a.flight || "").trim(), alt: a.alt_baro, gs: a.gs, lat: a.lat == null ? null : Math.round(a.lat * 100) / 100, lon: a.lon == null ? null : Math.round(a.lon * 100) / 100, vr: a.baro_rate } : null])), used: FED.n, refused: FED.bad }, mainSourceRefusedMinAgo: await (async () => { const d = await st.get("adbdown"); return d ? Math.round((now - d) / 60000) : null; })(), guards: { signal: { tiers: SIG_TIER, perMinute: SIG_MIN, perPersonLookups: SIG_USER, held: FEEDN.held }, flightData: { allPerDay: ALL_CAP, usedToday: await allUsed(st, now), perPerson: DAY_CAP, callsPerMonth: MONTH_CALLS, callsThisMonth: await monthUsed(st, now) }, flightAware: { perMonthUSD: FA_LIMIT, perDay: FA_DAY, perMinute: FA_MIN } }, feeds: { day: FEEDN.day, used: FEEDN.n, by: Object.entries(FEEDN.by).reduce((o, [k, v]) => { const kk = k.startsWith("app:") ? "app" : k; o[kk] = { n: (o[kk] ? o[kk].n : 0) + v.n, ok: (o[kk] ? o[kk].ok : 0) + v.ok }; return o; }, {}), budget: Object.fromEntries(FEEDS.map((f) => [f.id, f.budget])), restingMin: Object.fromEntries(Object.entries(FEEDN.cool).map(([k, v]) => [k, Math.max(0, Math.round((v - now) / 60000))])), lastErr: FEEDN.err }, cron: await (async () => { const k = await st.get("cronmark"); return k ? { ageS: Math.round((now - k.at) / 1000), steps: k.steps } : null; })(), faErr: (await st.get("faerr")) || null, fac: [...(await st.list({ prefix: "fac:" }))].map(([k, r]) => ({ k: k.slice(4), nm: r.nm, dep: r.dep, cp: Object.keys(r.cp || {}), push: r.push || null, fb: r.fb || null, last: r.last || null, has: !!(r.v && r.v.flight), out: !!(r.v && r.v.flight && r.v.flight.out_a), off: !!(r.v && r.v.flight && r.v.flight.off_a), standIn: r.si || 0, ageMin: r.at ? Math.round((now - r.at) / 60000) : null, posOnce: r.posOnce || null, posRes: r.posRes || null, hops: r.hopsN ? { tries: r.hopsN, last: r.hopsLast || null, flights: r.hops ? r.hops.list.map((h) => h.ident + " " + h.from + "-" + h.to) : [] } : null })), feedPausedMin: Math.max(0, Math.round((((await st.get("feedpause")) || 0) - now) / 60000)), live: [...(await st.list({ prefix: "lv:" }))].map(([k, q]) => ({ k: k.slice(3), ev: Object.keys(q.ev || {}), lastAgeS: q.last ? Math.round((now - q.last.t) / 1000) : null, air: q.last ? !q.last.g : null, polledAgeS: q.polled ? Math.round((now - q.polled) / 1000) : null, nm: q.nm, dep: q.dep, regAt: q.regAt || 0, miss: q.miss || 0, feedErr: q.feedErr == null ? null : q.feedErr, depInMin: Math.round((q.dep - now) / 60000), cs: q.cs || null })), liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faKeySet: !!env.FA_KEY, fa: env.FA_KEY ? faPub((await st.get("fa")) || {}) : null, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 66, feeder: { lastAgeS: FED.at ? Math.round((now - FED.at) / 1000) : null, tails: Object.keys(FED.ac), heard: Object.fromEntries(Object.entries(FED.ac).map(([t, a]) => [t, a ? { cs: String(a.flight || "").trim(), alt: a.alt_baro, gs: a.gs, lat: a.lat == null ? null : Math.round(a.lat * 100) / 100, lon: a.lon == null ? null : Math.round(a.lon * 100) / 100, vr: a.baro_rate } : null])), used: FED.n, refused: FED.bad }, mainSourceRefusedMinAgo: await (async () => { const d = await st.get("adbdown"); return d ? Math.round((now - d) / 60000) : null; })(), guards: { signal: { tiers: SIG_TIER, perMinute: SIG_MIN, perPersonLookups: SIG_USER, held: FEEDN.held }, flightData: { allPerDay: ALL_CAP, usedToday: await allUsed(st, now), perPerson: DAY_CAP, callsPerMonth: MONTH_CALLS, callsThisMonth: await monthUsed(st, now) }, flightAware: { perMonthUSD: FA_LIMIT, perDay: FA_DAY, perMinute: FA_MIN } }, feeds: { day: FEEDN.day, used: FEEDN.n, by: Object.entries(FEEDN.by).reduce((o, [k, v]) => { const kk = k.startsWith("app:") ? "app" : k; o[kk] = { n: (o[kk] ? o[kk].n : 0) + v.n, ok: (o[kk] ? o[kk].ok : 0) + v.ok }; return o; }, {}), budget: Object.fromEntries(FEEDS.map((f) => [f.id, f.budget])), restingMin: Object.fromEntries(Object.entries(FEEDN.cool).map(([k, v]) => [k, Math.max(0, Math.round((v - now) / 60000))])), lastErr: FEEDN.err }, cron: await (async () => { const k = await st.get("cronmark"); return k ? { ageS: Math.round((now - k.at) / 1000), steps: k.steps } : null; })(), faErr: (await st.get("faerr")) || null, fac: [...(await st.list({ prefix: "fac:" }))].map(([k, r]) => ({ k: k.slice(4), nm: r.nm, dep: r.dep, cp: Object.keys(r.cp || {}), push: r.push || null, fb: r.fb || null, last: r.last || null, has: !!(r.v && r.v.flight), out: !!(r.v && r.v.flight && r.v.flight.out_a), off: !!(r.v && r.v.flight && r.v.flight.off_a), standIn: r.si || 0, ageMin: r.at ? Math.round((now - r.at) / 60000) : null, posOnce: r.posOnce || null, posRes: r.posRes || null, hops: r.hopsN ? { tries: r.hopsN, last: r.hopsLast || null, flights: r.hops ? r.hops.list.map((h) => h.ident + " " + h.from + "-" + h.to) : [] } : null })), feedPausedMin: Math.max(0, Math.round((((await st.get("feedpause")) || 0) - now) / 60000)), live: [...(await st.list({ prefix: "lv:" }))].map(([k, q]) => ({ k: k.slice(3), ev: Object.keys(q.ev || {}), lastAgeS: q.last ? Math.round((now - q.last.t) / 1000) : null, air: q.last ? !q.last.g : null, polledAgeS: q.polled ? Math.round((now - q.polled) / 1000) : null, nm: q.nm, dep: q.dep, regAt: q.regAt || 0, miss: q.miss || 0, feedErr: q.feedErr == null ? null : q.feedErr, depInMin: Math.round((q.dep - now) / 60000), cs: q.cs || null })), liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faKeySet: !!env.FA_KEY, fa: env.FA_KEY ? faPub((await st.get("fa")) || {}) : null, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
   if (p === "/cron") {
     if (!env.OWNER_CODE || req.headers.get("x-internal") !== env.OWNER_CODE) return J({ error: "notfound" }, 404);
     const mark = { at: now, steps: [] };
@@ -953,6 +969,9 @@ export async function handle(req, env, st) {
     const path = p.slice(4);
     if (!OK_PATH.test(path) || path.includes("..")) return J({ error: "path", message: "Not allowed" }, 400);
     const c = cost(path);
+    // "_man=1" = the person tapped Refresh. It is taken off before the request goes on, so it changes neither the answer nor the sharing.
+    const man = url.searchParams.get("_man") === "1"; if (man) url.searchParams.delete("_man");
+    const fmS = man ? /^\/flights\/number\/([A-Z0-9]{2})(\d{1,4})\/(\d{4}-\d\d-\d\d)$/.exec(path) : null;
     // What one person's app has fetched is shared with everyone following the same flight:
     // a fresh stored answer is free for all, and someone at their daily limit still gets the latest answer anyone got.
     const ck = path + url.search;
@@ -971,6 +990,7 @@ export async function handle(req, env, st) {
     if (hit) {
       note(u, what(path), 0, now, hit.status === 200 ? brief(path, hit.body) : null);
       await st.put("u:" + id, u);
+      if (fmS && hit.status === 200) await markSeen(st, id, fmS, hit.body);
       return new Response(hit.status === 204 ? null : hit.body, { status: hit.status, headers: { ...H, "content-type": hit.ct, "cache-control": "no-store", "x-cache": "hit" } });
     }
     // While the main source is refusing ("too many requests"), a trip flight is answered by the stand-in, and the main source is retried every 30 minutes.
@@ -992,6 +1012,7 @@ export async function handle(req, env, st) {
     note(u, what(path), r.ok ? c : 0, now, r.ok ? brief(path, txt) : null);
     await st.put("u:" + id, u);
     await addTotal(st, now, c, r.ok);
+    if (fmS && r.ok) await markSeen(st, id, fmS, txt);
     return new Response(r.status === 204 ? null : txt, { status: r.status, headers: { ...H, "content-type": ct, "cache-control": "no-store" } });
   }
   if (p === "/push/sub" && req.method === "POST") {

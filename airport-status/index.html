@@ -151,7 +151,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v2.05.5 · Dec 29, 2026';
+const VERSION='beta v2.05.6 · Dec 29, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -567,7 +567,7 @@ async function fetchFlight(x,force,manual){const k=x.c+x.n+'_'+x.date,prev=fdata
     if(air){const eta=Date.parse(air.in_e||air.in_s);w=Math.max(w,eta&&Date.now()<eta-15*6e4?(manual?5:15):3)}
     else if(allIn)w=Math.max(w,15);
     if(age<w)return}
-  try{const data=await adb(`/flights/number/${x.c}${x.n}/${x.date}`,{dateLocalRole:'Both'});
+  try{const data=await adb(`/flights/number/${x.c}${x.n}/${x.date}`,manual&&relayOn()?{dateLocalRole:'Both',_man:'1'}:{dateLocalRole:'Both'});
     let all=(Array.isArray(data)?data:[]).filter(f=>!f.isCargo).map(slimA).filter(l=>l.out_s);
     let legs=all.filter(l=>(!x.o||l.from===x.o)&&(!x.d||l.to===x.d));legs.sort((p,q)=>p.out_s<q.out_s?-1:1);
     if(x.o&&x.d){const ex=x.dep?legs.filter(l=>l.out_s===x.dep):[];legs=(ex.length?ex:legs).slice(0,1);if(!legs.length){if(prev&&prev.legs){fdata.flights[k]=Object.assign({},prev,{checked:stamp()});sv('fcache',fdata.flights);return}legs=[]}}
