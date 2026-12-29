@@ -151,7 +151,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v2.05.1 · Dec 28, 2026';
+const VERSION='beta v2.05.2 · Dec 29, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -572,7 +572,7 @@ async function fetchFlight(x,force,manual){const k=x.c+x.n+'_'+x.date,prev=fdata
     let legs=all.filter(l=>(!x.o||l.from===x.o)&&(!x.d||l.to===x.d));legs.sort((p,q)=>p.out_s<q.out_s?-1:1);
     if(x.o&&x.d){const ex=x.dep?legs.filter(l=>l.out_s===x.dep):[];legs=(ex.length?ex:legs).slice(0,1);if(!legs.length){if(prev&&prev.legs){fdata.flights[k]=Object.assign({},prev,{checked:stamp()});sv('fcache',fdata.flights);return}legs=[]}}
     else{if(!legs.length)legs=all.slice().sort((p,q)=>p.out_s<q.out_s?-1:1);legs=legs.slice(0,3)}
-    legs.forEach(l=>{const o=((prev&&prev.legs)||[]).find(p=>p.from===l.from&&p.to===l.to);if(o){l.chain=o.chain;l.hops=o.hops;l.hopsAt=o.hopsAt;l.hopsReg=o.hopsReg;l.hopsNext=o.hopsNext;l.hopsN=o.hopsN;l.guess=o.guess;l.guessAt=o.guessAt;l.guessReg=o.guessReg;l.inbTry=o.inbTry;l.inbSkip=o.inbSkip;l.fa=o.fa;l.faRecAt=o.faRecAt;l.faAt=o.faAt;l.faInb=o.faInb;faFill(l);l.swap=o.swap;l.inbWas=o.inbWas;l.inbLocal=o.inbLocal;l.inbAt=o.inbAt;l.regSig=o.regSig;l.inbPosted=o.inbPosted;regHold(l,o);l.gate0=o.gate0||o.gate_o||null}if(!l.gate0&&l.gate_o)l.gate0=l.gate_o});
+    legs.forEach(l=>{const o=((prev&&prev.legs)||[]).find(p=>p.from===l.from&&p.to===l.to);if(o){l.chain=o.chain;l.hops=o.hops;l.hopsAt=o.hopsAt;l.hopsReg=o.hopsReg;l.hopsNext=o.hopsNext;l.hopsN=o.hopsN;l.hopsFa=o.hopsFa;l.hopsFaAt=o.hopsFaAt;l.hopsV2=o.hopsV2;l.guess=o.guess;l.guessAt=o.guessAt;l.guessReg=o.guessReg;l.inbTry=o.inbTry;l.inbSkip=o.inbSkip;l.fa=o.fa;l.faRecAt=o.faRecAt;l.faAt=o.faAt;l.faInb=o.faInb;faFill(l);l.swap=o.swap;l.inbWas=o.inbWas;l.inbLocal=o.inbLocal;l.inbAt=o.inbAt;l.regSig=o.regSig;l.inbPosted=o.inbPosted;regHold(l,o);l.gate0=o.gate0||o.gate_o||null}if(!l.gate0&&l.gate_o)l.gate0=l.gate_o});
     fdata.flights[k]={legs,checked:stamp(),shared:Math.round((adb.shMax||0)/60)};adb.shMax=0;for(const l of legs){typedOff(l);await guessInbound(x,l);await refreshInbound(x,l);await hopsLoad(x,l)}}
   catch(e){fdata.flights[k]=prev&&prev.legs?Object.assign({},prev,{warn:emsg(e)}):{error:emsg(e),checked:stamp()}}
   sv('fcache',fdata.flights);if(offDirty){offDirty=false;sv('apoff',OFF)}}
@@ -584,12 +584,13 @@ async function fetchFlight(x,force,manual){const k=x.c+x.n+'_'+x.date,prev=fdata
 async function hopsLoad(x,l){
   // the tail number can come from the flight itself or from its inbound flight (the airline often names it there first)
   const reg=l&&(l.reg||(l.guess&&l.guess.reg)||(l.fa&&l.fa.reg));if(!l||!reg||l.out_a||l.cancelled||!l.out_s)return;const dep=Date.parse(l.out_e||l.out_s),now=Date.now();if(dep-now>16*3600e3||dep-now<-30*6e4)return;
-  if(l.hopsAt&&(l.hopsReg===reg)&&l.hopsN!=null&&now<(l.hopsNext||0))return;
+  // hopsV2: one look right after this version arrives, so a flight already being followed gets its earlier flights without waiting
+  if(l.hopsV2&&l.hopsAt&&(l.hopsReg===reg)&&l.hopsN!=null&&now<(l.hopsNext||0))return;l.hopsV2=1;
   try{const data=await adb(`/flights/reg/${String(reg).replace(/ /g,'')}/${x.date}`,{dateLocalRole:'Both'});const T=s=>s?Date.parse(s):0;
     const full=(Array.isArray(data)?data:[]).filter(f=>!f.isCargo).map(slimA).filter(h=>h.ident&&h.ident!==l.ident&&h.out_s&&T(h.out_s)<T(l.out_s)&&T(h.out_s)>T(l.out_s)-18*3600e3)
       .sort((a,b)=>T(a.out_s)-T(b.out_s));
     l.hops=full.map(h=>({ident:h.ident,from:h.from,to:h.to,out_s:h.out_s,out_e:h.out_e,out_a:h.out_a,in_s:h.in_s,in_e:h.in_e,in_a:h.in_a,cancelled:h.cancelled}));
-    l.hopsAt=now;l.hopsReg=reg;l.hopsN=(Array.isArray(data)?data.length:-1);const P=l.hops.filter(h=>!h.in_a&&!h.cancelled);
+    l.hopsAt=now;l.hopsReg=reg;l.hopsN=(Array.isArray(data)?data.length:-1);await hopsFa(x,l);const P=l.hops.filter(h=>!h.in_a&&!h.cancelled);
     // one flight left and it ends here: that is the inbound flight, known for certain from the tail number, so hand it to the normal inbound row
     if(P.length===1&&P[0].to===l.from&&!(l.guess&&(l.guess.sure||l.guess.typed))&&!(l.chain&&l.chain.length)){const f1=full.find(h=>h.ident===P[0].ident&&h.out_s===P[0].out_s);if(f1){l.guess=Object.assign({n:1,sure:true},f1);l.guessAt=stamp();l.guessReg=String(l.reg||'')}}
     // fewer than two: the feed may simply not have tied the earlier flights to this plane yet, so look again every 45 minutes
@@ -597,6 +598,30 @@ async function hopsLoad(x,l){
     if(P.length<2)l.hopsNext=(P.length&&P[0].out_a)?now+24*3600e3:now+45*6e4;
     else{const nx=Math.min(...P.map(h=>h.out_a?T(h.in_e||h.in_s)+5*6e4:T(h.out_e||h.out_s)+10*6e4).filter(t=>t>now));l.hopsNext=Math.max(now+20*6e4,isFinite(nx)?nx:now+20*6e4)}
   }catch(e){l.hopsAt=now;l.hopsReg=reg;l.hopsN=-2;l.hopsNext=now+20*6e4}}
+// The main source sometimes ties the plane to its last flight before yours but not to the ones before that. Then the second
+// source is asked once (through the relay, which keeps the answer for everyone on this flight and limits the calls) for up to two
+// earlier flights. After that those flights are kept current from the main source by flight number, at the same lean pace.
+async function hopsFa(x,l){const T=s=>s?Date.parse(s):0,k=fkey(x),same=(a,b)=>a.ident===b.ident&&Math.abs(T(a.out_s)-T(b.out_s))<6*3600e3,pend=()=>(l.hops||[]).filter(h=>!h.in_a&&!h.cancelled);
+  if(!isT(x.c,x.n,x.date)||FOL||!relayOn()||!(ocode||uid))return;
+  // ask only while fewer than two flights are known, and no more often than every 45 minutes (the relay answers from its copy)
+  if(pend().length<2&&!(l.hopsFa&&l.hopsFa.length>1)&&!(l.hopsFaAt&&Date.now()-l.hopsFaAt<45*6e4)){l.hopsFaAt=Date.now();
+    // the inbound flight the app already knows (named for certain, or the plane's one flight left that ends here) is where the look back starts
+    const g=l.guess&&(l.guess.sure||l.guess.typed)&&!l.guess.in_a?l.guess:pend().filter(h=>h.to===l.from).slice(-1)[0],a=g&&g.ident&&AIR.find(q=>q[0]===String(g.ident).slice(0,2)),num=g?String(g.ident||'').slice(2).replace(/\D/g,''):'';
+    try{const j=await rcall('/fa/hops',a&&num&&g.from&&T(g.out_s)?{k,ident:a[2]+num,o:g.from,out:T(g.out_s)}:{k});if(j&&Array.isArray(j.hops)&&j.hops.length)l.hopsFa=j.hops.filter(h=>h&&h.ident&&h.out_s&&h.in_s&&h.from&&h.to&&T(h.out_s)<T(l.out_s))}catch(e){}}
+  if(!(l.hopsFa&&l.hopsFa.length))return;
+  // the second source's list must end where your flight starts, otherwise it is not the way to you
+  const S=l.hopsFa.slice().sort((a,b)=>T(a.out_s)-T(b.out_s)),Z=S[S.length-1],nn=t=>String(t||'').toUpperCase().replace(/[^A-Z0-9]/g,''),kg=l.guess&&(l.guess.sure||l.guess.typed)?l.guess:null;
+  if(!Z||Z.to!==l.from)return;
+  // ...and must be about the same plane and the same inbound flight the app has, otherwise it is left out
+  if((Z.reg&&l.reg&&nn(Z.reg)!==nn(l.reg))||(kg&&kg.ident&&kg.ident!==Z.ident))return;
+  for(const h of S){if(h.oo!=null&&h.from&&!TZ[h.from]&&OFF[h.from]==null){OFF[h.from]=h.oo;offDirty=true}if(h.od!=null&&h.to&&!TZ[h.to]&&OFF[h.to]==null){OFF[h.to]=h.od;offDirty=true}
+    if((l.hops||[]).some(q=>same(q,h)))continue;   // the main source has this one itself
+    // bring its times up to date from the main source (the second source is not asked again)
+    if(!h.in_a&&!h.cancelled&&/^[A-Z0-9]{2}\d{1,4}$/.test(h.ident)&&h.date&&!(h.chkAt&&Date.now()-h.chkAt<20*6e4)&&(h.chkAt||Date.now()>T(h.out_s)-10*6e4)){h.chkAt=Date.now();
+      try{const d=await adb(`/flights/number/${h.ident}/${h.date}`,{dateLocalRole:'Both'});const y=(Array.isArray(d)?d:[]).filter(f=>!f.isCargo).map(slimA).find(q=>q.from===h.from&&q.to===h.to&&q.out_s&&Math.abs(T(q.out_s)-T(h.out_s))<6*3600e3);
+        if(y){h.out_e=y.out_e;h.out_a=y.out_a||h.out_a;h.in_e=y.in_e||h.in_e;h.in_a=y.in_a||h.in_a;h.cancelled=!!y.cancelled}}catch(e){}}
+    l.hops.push({ident:h.ident,from:h.from,to:h.to,out_s:h.out_s,out_e:h.out_e,out_a:h.out_a,in_s:h.in_s,in_e:h.in_e,in_a:h.in_a,cancelled:h.cancelled,fa:1})}
+  l.hops.sort((a,b)=>T(a.out_s)-T(b.out_s))}
 // what the row shows: the flights still to come, each one's state, and when the plane should reach you (a late earlier flight
 // pushes the later ones: at least 30 minutes on the ground between flights is assumed)
 function hopsView(l){const T=s=>s?Date.parse(s):0,P=(l.hops||[]).filter(h=>!h.in_a&&!h.cancelled);if(P.length<2||P[P.length-1].out_a||l.out_a||(l.hopsReg&&l.reg&&String(l.hopsReg).replace(/[^A-Za-z0-9]/g,'')!==String(l.reg).replace(/[^A-Za-z0-9]/g,'')))return null;
@@ -679,7 +704,7 @@ function regHold(l,o){const nn=t=>String(t||'').toUpperCase().replace(/[^A-Z0-9]
   else if(had&&nn(feed)!==nn(had)&&!ok(feed)){l.regAlt=feed;l.reg=had;
     // an earlier version may already have switched to the feed's plane: undo that
     if(l.swap&&!l.swap.sig)l.swap=null;if(l.guess&&l.guess.reg&&nn(l.guess.reg)!==nn(had)){l.guess=null;l.guessAt=null;l.chain=null;l.inbLocal=null}
-    if(l.hopsReg&&nn(l.hopsReg)!==nn(had)){l.hops=null;l.hopsAt=0;l.hopsN=null}}
+    if(l.hopsReg&&nn(l.hopsReg)!==nn(had)){l.hops=null;l.hopsAt=0;l.hopsN=null;l.hopsFa=null;l.hopsFaAt=0}}
   else l.regAlt=null;
   l.regOk=l.reg}
 function faFill(l){const f=l&&l.fa;if(!f)return;if(!l.gate_o&&f.gate_o)l.gate_o=f.gate_o;if(!l.gate_d&&f.gate_d)l.gate_d=f.gate_d;if(!l.term_o&&f.term_o)l.term_o=f.term_o;if(!l.term_d&&f.term_d)l.term_d=f.term_d;if(!l.belt&&f.bag)l.belt=f.bag;if(!l.reg&&f.reg)l.reg=f.reg;
