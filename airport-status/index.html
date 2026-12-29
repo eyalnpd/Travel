@@ -151,7 +151,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v2.04.9 · Dec 28, 2026';
+const VERSION='beta v2.05.0 · Dec 28, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -644,6 +644,14 @@ function inbWait(g){const now=Date.now(),out=Date.parse(g.out_e||g.out_s),inn=Da
 // between leaving the gate and takeoff the inbound plane is taxiing: 'in the air' only once takeoff is known, or 20 minutes after pushback
 // how late the inbound plane is, in minutes (0 = not late). Once it has left, only its arrival counts: a plane that left
 // the gate on time, or took a while to taxi, but lands on or before schedule is not late. Before it leaves, its departure delay counts.
+// Why a flight is late, from facts the app already has. Strongest first: an FAA hold at either airport, then a late inbound
+// plane, then poor weather. Returns '' when none applies (the airline's own reasons, like maintenance or crew, are not in any feed).
+function whyLate(x,l){try{
+  for(const code of [l.from,l.to]){const w=code&&apLv(code);if(w&&['stop','gdp','delay','closure'].includes(w.kind)){const m=/\b(wind|weather|thunderstorms?|snow|ice|fog|low ceilings?|visibility|volume|runway|equipment|staffing)\b/i.exec(String(w.d||''));return 'FAA '+String(KIND[w.kind].t).toLowerCase()+' at '+code+(m?' ('+m[1].toLowerCase()+')':'')}}
+  const g=l.regSig?null:((l.chain&&l.chain[0])||l.guess);
+  if(g&&(g.sure||g.typed||(l.chain&&l.chain[0]===g))){if(g.in_a&&g.in_s){const n=Math.round((Date.parse(g.in_a)-Date.parse(g.in_s))/6e4);if(n>=15)return 'Inbound plane landed '+n+' min late'}else if(!g.in_a){const n=inbLate(g);if(n>=15)return 'Inbound plane is running '+n+' min late'}}
+  for(const q of [[l.from,l.fll,l.out_e||l.out_s],[l.to,l.tll,l.in_e||l.in_s]]){if(!q[0]||!q[2])continue;const s=wxState(q[0],q[1],q[2]);if(s&&s.bad&&s.txt){const t=String(s.txt).replace(/<[^>]+>/g,'').split(/[,;\u00b7]/).map(z=>z.replace(/^\s*-?\d+\s*\u00b0\s*[FC]?\s*/,'').trim()).find(z=>z&&!/^wind \d+ mph$/.test(z));return 'Weather at '+q[0]+(t?' ('+t.toLowerCase()+')':'')}}
+}catch(e){}return ''}
 const inbLate=g=>{if(!g)return 0;const a=g.in_e&&g.in_s?(Date.parse(g.in_e)-Date.parse(g.in_s))/6e4:null,d=(g.dep_delay||0)/60;
   if(g.out_a||g.sigAir)return a!=null?(a>=15?Math.round(a):0):(d>=35?Math.round(d):0);
   return Math.max(d>=15?Math.round(d):0,a!=null&&a>=15?Math.round(a):0)};
@@ -1085,7 +1093,7 @@ function signals(x,l,cmap){const R=[],k=fkey(x),hr=(t,c)=>{const d=new Date(t);i
   // flight itself
   const dm=Math.round((l.dep_delay||0)/60);
   if(l.cancelled)R.push(['r','Flight','Cancelled','Open Backup flights to rebook']);else if(l.diverted)R.push(['r','Flight','Diverting','']);
-  else if(!l.out_a&&dm>=15)R.push([dm>=60?'o':'y','Flight','Departure '+dm+' min late','Was '+tm(l.out_s,l.from)+', now '+tm(l.out_e||l.out_s,l.from)]);
+  else if(!l.out_a&&dm>=15)R.push([dm>=60?'o':'y','Flight','Departure '+dm+' min late','Was '+tm(l.out_s,l.from)+', now '+tm(l.out_e||l.out_s,l.from)+(()=>{const w=whyLate(x,l);return w?'<br><span style="color:var(--mute)">Why:</span> <b style="color:#fbbf24">'+esc(w)+'</b>':''})()]);
   // plane
   if(l.out_a){const nw=l.reg?acLine(l.reg,{from:l.to,fll:l.tll},l.hex):'';R.push(['g','Plane',PC('air',isUp(l,x)?'Flight in progress':'Left the gate \u00b7 takeoff not confirmed yet'),'Departed '+tm(l.out_a,l.from)+' \u00b7 lands '+tm(l.in_e||l.in_s,l.to)+(nw?'<br>'+nw:'')+([l.type,l.reg].filter(Boolean).length?'<br>'+[l.type,l.reg].filter(Boolean).join(' \u00b7 '):'')])}
   else{const g=l.regSig?null:((l.chain&&l.chain[0])||l.guess),reg=l.regSig||l.reg||(g&&g.reg),hex=l.hex||(g&&g.hex),now=reg&&!(g&&g.in_a)?acLine(reg,l,hex):'';
