@@ -151,7 +151,7 @@ details.ml{margin-top:10px}details.ml summary{color:#9db4ff;font-size:13px;list-
 <div class="note" id="wst"></div></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v2.05.4 · Dec 29, 2026';
+const VERSION='beta v2.05.5 · Dec 29, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -624,7 +624,11 @@ async function hopsFa(x,l){const T=s=>s?Date.parse(s):0,k=fkey(x),same=(a,b)=>a.
   l.hops.sort((a,b)=>T(a.out_s)-T(b.out_s))}
 // what the row shows: the flights still to come, each one's state, and when the plane should reach you (a late earlier flight
 // pushes the later ones: at least 30 minutes on the ground between flights is assumed)
-function hopsView(l){const T=s=>s?Date.parse(s):0,P=(l.hops||[]).filter(h=>!h.in_a&&!h.cancelled);if(P.length<2||P[P.length-1].out_a||l.out_a||(l.hopsReg&&l.reg&&String(l.hopsReg).replace(/[^A-Za-z0-9]/g,'')!==String(l.reg).replace(/[^A-Za-z0-9]/g,'')))return null;
+function hopsView(l){const T=s=>s?Date.parse(s):0,P0=(l.hops||[]).filter(h=>!h.in_a&&!h.cancelled);
+  // only flights that really lead to you count: walking back from the flight that ends at your airport, each earlier one must
+  // land where the next one starts, before it is due to leave. Anything else in the list (another plane's flight) is left out.
+  const P=[];if(P0.length){P.push(P0[P0.length-1]);for(let i=P0.length-2;i>=0;i--){const h=P0[i],nx=P[0];if(h.to&&h.to===nx.from&&T(h.in_s)&&T(h.in_s)<=T(nx.out_s))P.unshift(h)}}
+  if(P.length<2||P[P.length-1].out_a||l.out_a||(l.hopsReg&&l.reg&&String(l.hopsReg).replace(/[^A-Za-z0-9]/g,'')!==String(l.reg).replace(/[^A-Za-z0-9]/g,'')))return null;
   if(P[P.length-1].to!==l.from)return null;   // the last flight must end where yours starts, otherwise the list is not the way to you
   let prev=0,due=0;const rows=P.map((h,i)=>{const dur=T(h.in_s)-T(h.out_s),own=h.out_a?(h.in_e&&h.in_s?T(h.in_e)-T(h.in_s):T(h.out_a)-T(h.out_s)):(h.out_e?T(h.out_e)-T(h.out_s):0);
     const depE=Math.max(T(h.out_a||h.out_e||h.out_s),prev?prev+30*6e4:0),arrE=h.out_a?(T(h.in_e)||T(h.out_a)+dur):Math.max(T(h.in_e||h.in_s),depE+dur);prev=arrE;due=arrE;
