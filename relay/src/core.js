@@ -20,6 +20,10 @@ export function cors(req) {
     "Access-Control-Max-Age": "86400",
   };
 }
+// Every request to a feed has a time limit, so one slow feed can never hold up the others. Flight data that uses units gets
+// longer, because giving up on it early could still be charged.
+const FEED_MS = 8000, PAID_MS = 15000;
+const tfetch = (u, o = {}) => fetch(u, { ...o, signal: AbortSignal.timeout(String(u).startsWith(UP) ? PAID_MS : FEED_MS) });
 const day = (t) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date(t));
 async function sha(s) {
   const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
@@ -84,7 +88,7 @@ function ttl(p) { return p.startsWith("/airports/") ? 86400 : p.startsWith("/fli
 const FAA = { events: "https://nasstatus.faa.gov/api/airport-events", ops: "https://nasstatus.faa.gov/api/operations-plan" };
 async function faaPull(st, which) {
   try {
-    const r = await fetch(FAA[which], { headers: { "User-Agent": "Mozilla/5.0", Accept: "application/json" } });
+    const r = await tfetch(FAA[which], { headers: { "User-Agent": "Mozilla/5.0", Accept: "application/json" } });
     const t = await r.text();
     await st.put("faadbg:" + which, { at: Date.now(), status: r.status, len: t.length, head: t.slice(0, 40) });
     if (r.ok && /^[\[{]/.test(t.trim()) && t.length < 1500000) { const v = { body: t, at: Date.now() }; MEM.set("faa:" + which, { ...v, t: Date.now() }); await st.put("faa:" + which, v); return true; }
@@ -133,15 +137,16 @@ function weekOf(list, o, d, from) {
 }
 const utc = (o) => { const u = o && o.utc; if (!u) return null; const d = Date.parse(u.trim().replace(" ", "T")); return isNaN(d) ? null : d; };
 const allUsed = async (st, now) => { const t = await st.get("tot"); return t && t.day === day(now) ? t.dunits || 0 : 0; };
-// The paid plan gives a fixed number of calls a month. Stop a little short of it, so the plan itself never runs dry mid-trip.
-const MONTH_CALLS = 4500;
-const monthUsed = async (st, now) => { const t = await st.get("tot"); return t && t.month === day(now).slice(0, 7) ? t.mcalls || 0 : 0; };
+// The paid plan gives 5,000 units a month and most lookups use 2. Stop a little short of it, so the plan never runs dry mid-trip.
+const MONTH_UNITS = 4500;
+const monthUsed = async (st, now) => { const t = await st.get("tot"); return t && t.month === day(now).slice(0, 7) ? (t.munits == null ? (t.mcalls || 0) * 2 : t.munits) : 0; };   // units; a month begun before units were counted is taken as 2 a call
 async function addTotal(st, now, c, ok) {
   const tt = (await st.get("tot")) || { calls: 0, units: 0, day: "", dcalls: 0, dunits: 0, since: now };
   if (tt.day !== day(now)) { tt.day = day(now); tt.dcalls = 0; tt.dunits = 0; }
-  if (tt.month !== day(now).slice(0, 7)) { tt.month = day(now).slice(0, 7); tt.mcalls = 0; }
+  if (tt.month !== day(now).slice(0, 7)) { tt.month = day(now).slice(0, 7); tt.mcalls = 0; tt.munits = 0; }
+  if (tt.munits == null) tt.munits = (tt.mcalls || 0) * 2;
   tt.calls++; tt.dcalls++;
-  if (ok) { tt.units += c; tt.dunits += c; tt.mcalls = (tt.mcalls || 0) + 1; }
+  if (ok) { tt.units += c; tt.dunits += c; tt.mcalls = (tt.mcalls || 0) + 1; tt.munits += c; }
   await st.put("tot", tt);
 }
 
@@ -164,7 +169,7 @@ async function sendPush(st, endpoint) {
   const enc = (o) => b64u(new TextEncoder().encode(JSON.stringify(o)));
   const unsigned = enc({ typ: "JWT", alg: "ES256" }) + "." + enc({ aud: new URL(endpoint).origin, exp: Math.floor(Date.now() / 1000) + 43200, sub: "mailto:eyalnpd@users.noreply.github.com" });
   const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, new TextEncoder().encode(unsigned));
-  const r = await fetch(endpoint, { method: "POST", headers: { TTL: "3600", Urgency: "high", Authorization: "vapid t=" + unsigned + "." + b64u(sig) + ", k=" + v.pub } });
+  const r = await tfetch(endpoint, { method: "POST", headers: { TTL: "3600", Urgency: "high", Authorization: "vapid t=" + unsigned + "." + b64u(sig) + ", k=" + v.pub } });
   let why = "";
   if (r.status >= 300) { try { why = (await r.text()).slice(0, 120); } catch (e) {} }
   return { code: r.status, why };
@@ -174,7 +179,7 @@ async function sendPush(st, endpoint) {
 // No secret is involved: whoever can save to the project can leave a note, and a note can only ever reach the owner's own phone.
 const NOTE_URL = "https://raw.githubusercontent.com/eyalnpd/Travel/main/notes/note.json";
 async function runNote(st, now) {
-  const r = await fetch(NOTE_URL, { headers: { "User-Agent": "travel-status-relay", Accept: "application/json" }, cf: { cacheTtl: 0 } });
+  const r = await tfetch(NOTE_URL, { headers: { "User-Agent": "travel-status-relay", Accept: "application/json" }, cf: { cacheTtl: 0 } });
   if (!r.ok) return "http " + r.status;
   let j; try { j = JSON.parse(await r.text()); } catch (e) { return "bad file"; }
   const id = Number(j && j.id) || 0, seen = await st.get("noteid");
@@ -231,7 +236,7 @@ async function markSeen(st, id, fm, bodyTxt) {
     if (!x) return;
     const A = (await st.get("a:" + id)) || {}, s = A[fk(f)] || {}, D = x.departure, R = x.arrival;
     s.nDep = utc(D.revisedTime) || utc(D.scheduledTime) || dep; s.nArr = utc(R.revisedTime) || utc(R.scheduledTime) || 0;
-    if (D.gate) s.gate = D.gate; s.seen = true; A[fk(f)] = s; await st.put("a:" + id, A);
+    if (D.gate) s.gate = D.gate; if (R.gate) s.gateD = R.gate; if (R.baggageBelt) s.belt = R.baggageBelt; s.seen = true; A[fk(f)] = s; await st.put("a:" + id, A);
   } catch (e) {}
 }
 async function runAlerts(env, st, now) {
@@ -267,29 +272,28 @@ async function runAlerts(env, st, now) {
       }
       if (JSON.stringify(prev) !== JSON.stringify(next)) { u.faa = next; uDirty = true; }
     }
-    // flight checks (cost units): only when the owner switched them on for this person,
-    // and never while one of their flights is in the air
-    const flying = flights.some((f) => { const s = A[fk(f)]; return s && s.depd && now < (s.arrE || 0); });
-    if (alertsOn(u, id) && !flying) {
+    // flight checks (cost units): only when the owner switched them on for this person. They go on while one of the flights is
+    // in the air: that flight's arrival every 20 minutes, and the next flight at its usual pace.
+    if (alertsOn(u, id)) {
       for (const f of flights) {
         if (budget <= 0) break;
         const key = fk(f), s = A[key] || {}, dep = Date.parse(f.dep) || 0;
-        if (s.depd || s.cancelled || !dep) continue;
+        if (s.arrd || s.cancelled || !dep) continue;
         const h = ((s.nDep || dep) - now) / 3600000;
-        if (h > 6 || now > dep + 8 * 3600000) continue;
-        const iv = h > 2 ? 15 : 10;
+        if (s.depd ? now > (s.arrE || Date.parse(f.arr) || dep) + 3600000 : h > 6 || now > dep + 8 * 3600000) continue;
+        const iv = s.depd ? 20 : h > 2 ? 15 : 10;
         if (now - (s.t || 0) < iv * 60000) continue;
         if (id !== "owner" && u.day === day(now) && (u.units || 0) + 2 > capOf(u)) break;
-        if ((await allUsed(st, now)) + 2 > ALL_CAP * 0.8 || (await monthUsed(st, now)) >= MONTH_CALLS * 0.8) break;   // background checks stop at 80% so people opening the app still get answers
+        if ((await allUsed(st, now)) + 2 > ALL_CAP * 0.8 || (await monthUsed(st, now)) + 2 > MONTH_UNITS * 0.8) break;   // background checks stop at 80% so people opening the app still get answers
         budget--;
         const path = "/flights/number/" + f.c + f.n + "/" + f.date, qs = "?dateLocalRole=Both";
         let list = null;
         try {
-          const r = await fetch(UP + path + qs, { headers: { "x-api-market-key": env.FLIGHT_KEY, accept: "application/json" } });
+          const r = await tfetch(UP + path + qs, { headers: { "x-api-market-key": env.FLIGHT_KEY, accept: "application/json" } });
           const txt = await r.text();
           await addTotal(st, now, 2, r.ok);
           if (r.ok) { cset(path + qs, { status: 200, body: txt, ct: "application/json" }); list = JSON.parse(txt); note(u, "alert check " + f.c + f.n, 2, now); uDirty = true; await logFlight(st, now, path, txt); }
-        } catch (e) {}
+        } catch (e) { if (e && e.name === "TimeoutError") await addTotal(st, now, 2, true); }   // may still be charged, so it is counted
         s.t = now; A[key] = s; aDirty = true;
         if (!Array.isArray(list)) continue;
         let L = list.filter((x) => !x.isCargo && x.departure && x.arrival && (x.departure.airport || {}).iata === f.o && (x.arrival.airport || {}).iata === f.d);
@@ -300,7 +304,16 @@ async function runAlerts(env, st, now) {
         const sch = utc(D.scheduledTime) || dep, depE = utc(D.revisedTime) || sch;
         s.arrE = utc(R.revisedTime) || utc(R.scheduledTime) || Date.parse(f.arr) || 0;
         if (/^Cancel/.test(st0)) { if (!s.cancelled) msgs.push([nm + " cancelled", f.o + " to " + f.d]); s.cancelled = true; continue; }
-        if (["Departed", "EnRoute", "Approaching", "Arrived", "Diverted"].includes(st0)) { s.depd = true; continue; }
+        if (["Departed", "EnRoute", "Approaching", "Arrived", "Diverted"].includes(st0)) {
+          s.depd = true;
+          if (st0 === "Arrived" || st0 === "Diverted") s.arrd = true;
+          const sA = utc(R.scheduledTime) || 0, bA = s.nArr || sA, a2 = sA && s.arrE ? Math.round((s.arrE - sA) / 60000) : 0;
+          if (!s.arrd && sA && s.arrE && Math.abs(s.arrE - bA) >= 60000) { msgs.push([nm + (a2 >= 10 ? " arrives late" : " arrival time changed"), "Arrives " + f.d + " " + t12(R.revisedTime || R.scheduledTime) + (a2 ? " (" + (a2 > 0 ? "+" : "\u2212") + Math.abs(a2) + " min)" : " (back on schedule)")]); s.nArr = s.arrE; }
+          if (st0 !== "Diverted" && R.gate && R.gate !== s.gateD) { if (s.seen || s.gateD) msgs.push([nm + (s.gateD ? " arrival gate changed" : " arrival gate"), (s.gateD ? s.gateD + " \u2192 " : "Gate ") + R.gate + " at " + f.d]); s.gateD = R.gate; }
+          if (st0 !== "Diverted" && R.baggageBelt && R.baggageBelt !== s.belt) { msgs.push([nm + " baggage", "Belt " + R.baggageBelt + " at " + f.d]); s.belt = R.baggageBelt; }
+          s.seen = true;
+          continue;
+        }
         // every change of time is told: departure and arrival, from 1 minute. A time this person already saw by tapping
         // Refresh was stored by the app's own request (markSeen), so it is not told again.
         const base = s.nDep || sch, schA = utc(R.scheduledTime) || 0, baseA = s.nArr || schA, parts = [];
@@ -309,6 +322,7 @@ async function runAlerts(env, st, now) {
         if (schA && s.arrE && Math.abs(s.arrE - baseA) >= 60000) { parts.push("Arrives " + f.d + " " + t12(R.revisedTime || R.scheduledTime) + sg(am)); s.nArr = s.arrE; }
         if (parts.length) msgs.push([nm + (dm >= 10 || am >= 10 ? " delayed" : " time changed"), parts.join(" \u00b7 ")]);
         if (D.gate && D.gate !== s.gate) { if (s.seen) msgs.push([nm + (s.gate ? " gate changed" : " gate assigned"), (s.gate ? s.gate + " \u2192 " : "Gate ") + D.gate + " at " + f.o]); s.gate = D.gate; }
+        if (R.gate) s.gateD = R.gate;   // known before leaving: told only if it changes on the way
         s.seen = true;
       }
       // connections getting tight
@@ -364,7 +378,7 @@ async function ghOidc(tok, now) {
     const dec = (x) => JSON.parse(new TextDecoder().decode(ub64(x))), Hd = dec(h), P = dec(p);
     if (Hd.alg !== "RS256" || P.iss !== "https://token.actions.githubusercontent.com" || P.repository !== GH_REPO || P.aud !== GH_AUD || P.ref !== "refs/heads/main" || !(P.exp * 1000 > now) || (P.event_name !== "schedule" && P.event_name !== "workflow_dispatch")) return null;
     if (!GH_JWKS || now - GH_JWKS_AT > 3600000 || !GH_JWKS.find((k) => k.kid === Hd.kid)) {
-      const r = await fetch("https://token.actions.githubusercontent.com/.well-known/jwks", { headers: { Accept: "application/json" } });
+      const r = await tfetch("https://token.actions.githubusercontent.com/.well-known/jwks", { headers: { Accept: "application/json" } });
       if (!r.ok) return null;
       GH_JWKS = (await r.json()).keys || []; GH_JWKS_AT = now;
     }
@@ -384,9 +398,11 @@ function fedHit(q, now) {
 }
 // the planes worth a lookup right now: watched tails and the planes of trip flights (tail numbers only, nothing personal)
 async function fedWant(st, now) {
-  const out = new Set();
+  // planes of trip flights come first, the soonest first: the feeder looks up six at most, and a watched tail must never take a trip's place
+  const out = new Set(), lv = [];
+  for (const [, r] of await st.list({ prefix: "lv:" })) if (r.reg && now > r.dep - 6 * 3600000 && now < (r.arr || r.dep) + 2 * 3600000) lv.push(r);
+  lv.sort((a, b) => a.dep - b.dep).forEach((r) => out.add(r.reg));
   for (const [, r] of await st.list({ prefix: "tl:" })) if (Object.keys(r.subs || {}).length && now < (r.exp || 0) && !r.done) out.add(r.reg);
-  for (const [, r] of await st.list({ prefix: "lv:" })) if (r.reg && now > r.dep - 6 * 3600000 && now < (r.arr || r.dep) + 2 * 3600000) out.add(r.reg);
   return [...out].filter((t) => /^[A-Z0-9-]{3,8}$/.test(t)).slice(0, 6);
 }
 // GitHub's own timer runs the feeder late or not at all, so the relay starts it: at most every 5 minutes, and only while a
@@ -404,7 +420,7 @@ async function fedKick(st, env, now) {
   if (!(await fedWant(st, now)).length) return "idle";
   let s = 0;
   try {
-    const x = await fetch("https://api.github.com/repos/" + GH_REPO + "/actions/workflows/signal.yml/dispatches", { method: "POST", headers: { Authorization: "Bearer " + env.GH_TOKEN, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "travel-status-relay", "content-type": "application/json" }, body: JSON.stringify({ ref: "main" }) });
+    const x = await tfetch("https://api.github.com/repos/" + GH_REPO + "/actions/workflows/signal.yml/dispatches", { method: "POST", headers: { Authorization: "Bearer " + env.GH_TOKEN, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "travel-status-relay", "content-type": "application/json" }, body: JSON.stringify({ ref: "main" }) });
     s = x.status;
   } catch (e) { s = 0; }
   await st.put("fedkick", { at: now, s, n: (k.day === day(now) ? k.n || 0 : 0) + 1, day: day(now) });
@@ -426,7 +442,7 @@ async function sigFetch(q, prio, who) {
     FEEDN.n[f.id] = (FEEDN.n[f.id] || 0) + 1;
     const bw = FEEDN.by[who] || (FEEDN.by[who] = { n: 0, ok: 0 }); bw.n++;
     try {
-      const r = await fetch(f.url(q), { headers: { "User-Agent": "travel-status-relay", Accept: "application/json" } });
+      const r = await tfetch(f.url(q), { headers: { "User-Agent": "travel-status-relay", Accept: "application/json" } });
       if (!r.ok) { last = r.status; FEEDN.err[f.id] = { s: r.status, at: now }; FEEDN.cool[f.id] = now + (r.status === 429 ? 30 : r.status === 403 || r.status === 401 ? 360 : 10) * 60000; continue; }
       const j = await r.json(); bw.ok++;
       return { ok: true, feed: f.id, j: { ac: j.ac || j.aircraft || [] } };
@@ -446,10 +462,10 @@ async function planeNow(reg, prio, who) {
     if (a.lat == null || a.lon == null) {
       // heard, but without a position (common on the ramp): usable only as "on the ground, moving or not"
       if ((a.seen || 0) > (r.feed === "gh" ? 45 + r.age : 45) || a.gs == null || a.gs > 60 || (a.alt_baro != null && a.alt_baro !== "ground")) return null;
-      return { g: true, gs: Math.round(a.gs || 0), alt: 0, lat: null, lon: null, vr: 0, cs, noPos: true };
+      return { at: Date.now() - Math.round((a.seen || 0) * 1000), g: true, gs: Math.round(a.gs || 0), alt: 0, lat: null, lon: null, vr: 0, cs, noPos: true };
     }
     if ((a.seen_pos != null ? a.seen_pos : a.seen || 0) > (r.feed === "gh" ? 75 + r.age : 75)) return null;
-    return { cs, g: a.alt_baro === "ground", gs: Math.round(a.gs || 0), alt: a.alt_baro === "ground" ? 0 : Math.round(a.alt_baro || a.alt_geom || 0), lat: a.lat, lon: a.lon, vr: a.baro_rate || a.geom_rate || 0 };
+    return { at: Date.now() - Math.round((a.seen_pos != null ? a.seen_pos : a.seen || 0) * 1000), cs, g: a.alt_baro === "ground", gs: Math.round(a.gs || 0), alt: a.alt_baro === "ground" ? 0 : Math.round(a.alt_baro || a.alt_geom || 0), lat: a.lat, lon: a.lon, vr: a.baro_rate || a.geom_rate || 0 };
   } catch (e) { return { err: 0 }; }
 }
 // one observation -> events. Returns the list of new event names.
@@ -474,6 +490,8 @@ function liveStep(rec, s, now) {
       else if (ev.off && !nearD && !nearO) { if (!ev.div) { ev.div = { t: now, lat: s.lat, lon: s.lon }; fresh.push("div"); } }
     }
     if (s.gs < 2) {
+      if (q.still && q.at && !s.noPos && km(s.lat, s.lon, q.at[0], q.at[1]) > 0.1) q.still = 0;   // it stood somewhere else before: it has moved since
+      if (!q.still || !q.at) q.at = s.noPos ? null : [s.lat, s.lon];
       if (q.still && now - q.still >= 50000) {
         if (nearD && (ev.off || ev.land)) set("gate", q.still);
         else if (nearO && !ev.push && !ev.off) { if (!ev.in_park) { ev.in_park = q.still; ev.in_park_seen = !!(ev.in_land || q.sawMoveO); } }
@@ -503,11 +521,16 @@ function liveStep(rec, s, now) {
 }
 async function livePoll(st, rec, now, prio) {
   const s = await planeNow(rec.reg, prio, "trip");
-  rec.polled = now;
+  rec.polled = now; if (rec.reg in FED.ac) rec.fedAt = FED.at;
   if (!s || s.err !== undefined) { rec.miss = (rec.miss || 0) + 1; if (s && s.err !== undefined) { rec.feedErr = s.err; if (s.err === 429) { await st.put("feedpause", now + 10 * 60000); const fb = await st.get("feedbad"); await st.put("feedbad", { since: fb && fb.since ? fb.since : now, last: now }); } } return []; }
   if (rec.feedErr !== undefined) await st.delete("feedbad");
   rec.miss = 0; delete rec.feedErr;
-  return liveStep(rec, s, now);
+  // The same reading comes back every minute until the feeder hears the plane again. It is one observation, not several: only a
+  // newer one may confirm anything, and everything it tells is dated when the plane was heard, not when we looked.
+  const at = Math.min(now, s.at || now);
+  if (rec.obs && at < rec.obs + 5000) return [];
+  rec.obs = at;
+  return liveStep(rec, s, at);
 }
 // when the relay watches a registered plane: from 2 h before departure if its inbound flight is already in, otherwise from 5 h
 const liveDue = (rec, now) => {
@@ -546,7 +569,7 @@ async function liveSwap(st, k, rec, now) {
   if (nr === rec.reg) { rec.csOk = true; return null; }
   if (nr.length < 3) return null;
   const k2 = "lv:" + nr + ":" + rec.O.c + rec.D.c;
-  const rec2 = { ...rec, reg: nr, ev: {}, st: {}, last: null, was: rec.reg, csOk: true, miss: 0 };
+  const rec2 = { ...rec, reg: nr, ev: {}, st: {}, last: null, was: rec.reg, csOk: true, miss: 0, obs: 0, fedAt: 0 };
   await st.put(k2, rec2); await st.delete(k);
   await st.put("lvs:" + k.slice(3), { reg: nr, was: rec.reg, dep: rec.dep, at: now, exp: rec.exp });
   for (const uid of Object.keys(rec.subs || {})) {
@@ -628,7 +651,7 @@ async function runWatch(st, now) {
       if (up && r.air === false) msg = [r.reg + " is in the air", (s.alt || 0).toLocaleString("en-US") + " ft, " + Math.round(s.gs * 1.15) + " mph"];
       else if (!up && s.g && r.air === true) { msg = [r.reg + " landed", "On the ground now"]; if (!trip) { r.done = now; r.why = "landed"; } }
       if (r.air === undefined || up || s.g) r.air = up;
-      r.last = { t: now, g: s.g, alt: s.alt, gs: s.gs, lat: s.lat, lon: s.lon }; r.miss = 0;
+      r.last = { t: Math.min(now, s.at || now), g: s.g, alt: s.alt, gs: s.gs, lat: s.lat, lon: s.lon }; r.miss = 0;
     } else if (s === null) {
       r.miss = (r.miss || 0) + 1;
       // was flying, now silent twice in a row after being low: most likely landed out of coverage
@@ -643,7 +666,13 @@ async function runWatch(st, now) {
   }
 }
 const FASTK = new Set();
+let LIVE_AT = 0;
 async function runLive(st, now) {
+  if (now - LIVE_AT < 2 * 60000) return;      // the minute timer and an arriving feeder reading never work on the planes at the same time
+  LIVE_AT = now;
+  try { await runLiveNow(st, now); } finally { LIVE_AT = 0; }
+}
+async function runLiveNow(st, now) {
   // the free feed allows a fixed number of lookups a day: when it says "too many", stop asking for ten minutes
   if (((await st.get("feedpause")) || 0) > now) return;
   try { await runWatch(st, now); } catch (e) {}
@@ -660,7 +689,8 @@ async function runLive(st, now) {
     {
       const L = rec.last, fast = (now > rec.dep - 10 * 60000 && now < rec.dep + 45 * 60000 && !rec.ev.off) || (rec.ev.off && !rec.ev.land && !rec.ev.div && L && !L.g && km(L.lat, L.lon, rec.D.lat, rec.D.lon) < 250) || (rec.ev.land && !rec.ev.gate) || (rec.ev.in_land && !rec.ev.in_park) || (!rec.ev.off && L && !L.g && km(L.lat, L.lon, rec.O.lat, rec.O.lon) < 80);
       const slow = rec.ev.off && !rec.ev.land && !rec.ev.div ? 600000 : 170000;
-      if (!fast && rec.polled && now - rec.polled < slow) continue;
+      const news = FED.at > (rec.fedAt || 0) && rec.reg in FED.ac && now - FED.at < FED_MAX;   // the feeder has just heard this plane: use it now
+      if (!fast && !news && rec.polled && now - rec.polled < slow) continue;
       if (fast) FASTK.add(k); else FASTK.delete(k);
     }
     if (n++ >= 15) break;
@@ -693,7 +723,7 @@ async function faBudget(st, env, now) {
   if (b.month !== faMonth(now)) b = { month: faMonth(now), real: null, since: 0, calls: 0, chkAt: 0 };
   if (!b.chkAt || now - b.chkAt > 10 * 60000) {
     try {
-      const r = await fetch(FA_URL + "/account/usage?start=" + b.month + "-01T00:00:00Z", { headers: { "x-apikey": env.FA_KEY, accept: "application/json" } });
+      const r = await tfetch(FA_URL + "/account/usage?start=" + b.month + "-01T00:00:00Z", { headers: { "x-apikey": env.FA_KEY, accept: "application/json" } });
       if (r.ok) { const j = await r.json(); if (typeof j.total_cost === "number") { b.real = j.total_cost; b.since = 0; } }
       b.usageStatus = r.status;
     } catch (e) { b.usageStatus = 0; }
@@ -714,7 +744,7 @@ async function faGet(st, env, now, path) {
   b.calls = (b.calls || 0) + 1; b.since = (b.since || 0) + 1; b.spent = Math.round((b.spent + FA_CALL) * 1000) / 1000;
   await st.put("fa", b);
   try {
-    const r = await fetch(FA_URL + path, { headers: { "x-apikey": env.FA_KEY, accept: "application/json" } });
+    const r = await tfetch(FA_URL + path, { headers: { "x-apikey": env.FA_KEY, accept: "application/json" } });
     if (!r.ok) return { err: r.status, b };
     return { j: await r.json(), b };
   } catch (e) { return { err: 0, b }; }
@@ -909,27 +939,37 @@ async function runFa(st, env, now) {
     await st.put(k, r);
   }
 }
+let CRON_AT = 0;
 export async function handle(req, env, st) {
   const H = cors(req);
   const J = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...H, "content-type": "application/json", "cache-control": "no-store" } });
   const url = new URL(req.url);
   const p = url.pathname;
   const now = Date.now();
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 71, feeder: { lastAgeS: FED.at ? Math.round((now - FED.at) / 1000) : null, tails: Object.keys(FED.ac), heard: Object.fromEntries(Object.entries(FED.ac).map(([t, a]) => [t, a ? { cs: String(a.flight || "").trim(), alt: a.alt_baro, gs: a.gs, lat: a.lat == null ? null : Math.round(a.lat * 100) / 100, lon: a.lon == null ? null : Math.round(a.lon * 100) / 100, vr: a.baro_rate } : null])), used: FED.n, refused: FED.bad, trigger: await (async () => { const k = await st.get("fedkick"); return { on: !!env.GH_TOKEN, lastAgeS: k && k.at ? Math.round((now - k.at) / 1000) : null, status: k ? k.s : null, today: k && k.day === day(now) ? k.n : 0 }; })() }, mainSourceRefusedMinAgo: await (async () => { const d = await st.get("adbdown"); return d ? Math.round((now - d) / 60000) : null; })(), guards: { signal: { tiers: SIG_TIER, perMinute: SIG_MIN, perPersonLookups: SIG_USER, held: FEEDN.held }, flightData: { allPerDay: ALL_CAP, usedToday: await allUsed(st, now), perPerson: DAY_CAP, callsPerMonth: MONTH_CALLS, callsThisMonth: await monthUsed(st, now) }, flightAware: { perMonthUSD: FA_LIMIT, perDay: FA_DAY, perMinute: FA_MIN } }, feeds: { day: FEEDN.day, used: FEEDN.n, by: Object.entries(FEEDN.by).reduce((o, [k, v]) => { const kk = k.startsWith("app:") ? "app" : k; o[kk] = { n: (o[kk] ? o[kk].n : 0) + v.n, ok: (o[kk] ? o[kk].ok : 0) + v.ok }; return o; }, {}), budget: Object.fromEntries(FEEDS.map((f) => [f.id, f.budget])), restingMin: Object.fromEntries(Object.entries(FEEDN.cool).map(([k, v]) => [k, Math.max(0, Math.round((v - now) / 60000))])), lastErr: FEEDN.err }, cron: await (async () => { const k = await st.get("cronmark"); return k ? { ageS: Math.round((now - k.at) / 1000), steps: k.steps } : null; })(), faErr: (await st.get("faerr")) || null, fac: [...(await st.list({ prefix: "fac:" }))].map(([k, r]) => ({ k: k.slice(4), nm: r.nm, dep: r.dep, cp: Object.keys(r.cp || {}), push: r.push || null, fb: r.fb || null, last: r.last || null, has: !!(r.v && r.v.flight), out: !!(r.v && r.v.flight && r.v.flight.out_a), off: !!(r.v && r.v.flight && r.v.flight.off_a), standIn: r.si || 0, ageMin: r.at ? Math.round((now - r.at) / 60000) : null, posOnce: r.posOnce || null, posRes: r.posRes || null, hops: r.hopsN ? { tries: r.hopsN, last: r.hopsLast || null, flights: r.hops ? r.hops.list.map((h) => h.ident + " " + h.from + "-" + h.to) : [] } : null })), feedPausedMin: Math.max(0, Math.round((((await st.get("feedpause")) || 0) - now) / 60000)), live: [...(await st.list({ prefix: "lv:" }))].map(([k, q]) => ({ k: k.slice(3), ev: Object.keys(q.ev || {}), lastAgeS: q.last ? Math.round((now - q.last.t) / 1000) : null, air: q.last ? !q.last.g : null, polledAgeS: q.polled ? Math.round((now - q.polled) / 1000) : null, nm: q.nm, dep: q.dep, regAt: q.regAt || 0, miss: q.miss || 0, feedErr: q.feedErr == null ? null : q.feedErr, depInMin: Math.round((q.dep - now) / 60000), cs: q.cs || null })), liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faKeySet: !!env.FA_KEY, fa: env.FA_KEY ? faPub((await st.get("fa")) || {}) : null, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 72, feeder: { lastAgeS: FED.at ? Math.round((now - FED.at) / 1000) : null, tails: Object.keys(FED.ac), heard: Object.fromEntries(Object.entries(FED.ac).map(([t, a]) => [t, a ? { cs: String(a.flight || "").trim(), alt: a.alt_baro, gs: a.gs, lat: a.lat == null ? null : Math.round(a.lat * 100) / 100, lon: a.lon == null ? null : Math.round(a.lon * 100) / 100, vr: a.baro_rate } : null])), used: FED.n, refused: FED.bad, trigger: await (async () => { const k = await st.get("fedkick"); return { on: !!env.GH_TOKEN, lastAgeS: k && k.at ? Math.round((now - k.at) / 1000) : null, status: k ? k.s : null, today: k && k.day === day(now) ? k.n : 0 }; })() }, mainSourceRefusedMinAgo: await (async () => { const d = await st.get("adbdown"); return d ? Math.round((now - d) / 60000) : null; })(), guards: { signal: { tiers: SIG_TIER, perMinute: SIG_MIN, perPersonLookups: SIG_USER, held: FEEDN.held }, flightData: { allPerDay: ALL_CAP, usedToday: await allUsed(st, now), perPerson: DAY_CAP, unitsPerMonth: MONTH_UNITS, unitsThisMonth: await monthUsed(st, now) }, flightAware: { perMonthUSD: FA_LIMIT, perDay: FA_DAY, perMinute: FA_MIN } }, feeds: { day: FEEDN.day, used: FEEDN.n, by: Object.entries(FEEDN.by).reduce((o, [k, v]) => { const kk = k.startsWith("app:") ? "app" : k; o[kk] = { n: (o[kk] ? o[kk].n : 0) + v.n, ok: (o[kk] ? o[kk].ok : 0) + v.ok }; return o; }, {}), budget: Object.fromEntries(FEEDS.map((f) => [f.id, f.budget])), restingMin: Object.fromEntries(Object.entries(FEEDN.cool).map(([k, v]) => [k, Math.max(0, Math.round((v - now) / 60000))])), lastErr: FEEDN.err }, cron: await (async () => { const k = await st.get("cronmark"); return k ? { ageS: Math.round((now - k.at) / 1000), steps: k.steps } : null; })(), faErr: (await st.get("faerr")) || null, fac: [...(await st.list({ prefix: "fac:" }))].map(([k, r]) => ({ k: k.slice(4), nm: r.nm, dep: r.dep, cp: Object.keys(r.cp || {}), push: r.push || null, fb: r.fb || null, last: r.last || null, has: !!(r.v && r.v.flight), out: !!(r.v && r.v.flight && r.v.flight.out_a), off: !!(r.v && r.v.flight && r.v.flight.off_a), standIn: r.si || 0, ageMin: r.at ? Math.round((now - r.at) / 60000) : null, posOnce: r.posOnce || null, posRes: r.posRes || null, hops: r.hopsN ? { tries: r.hopsN, last: r.hopsLast || null, flights: r.hops ? r.hops.list.map((h) => h.ident + " " + h.from + "-" + h.to) : [] } : null })), feedPausedMin: Math.max(0, Math.round((((await st.get("feedpause")) || 0) - now) / 60000)), live: [...(await st.list({ prefix: "lv:" }))].map(([k, q]) => ({ k: k.slice(3), ev: Object.keys(q.ev || {}), lastAgeS: q.last ? Math.round((now - q.last.t) / 1000) : null, air: q.last ? !q.last.g : null, polledAgeS: q.polled ? Math.round((now - q.polled) / 1000) : null, nm: q.nm, dep: q.dep, regAt: q.regAt || 0, miss: q.miss || 0, feedErr: q.feedErr == null ? null : q.feedErr, depInMin: Math.round((q.dep - now) / 60000), cs: q.cs || null })), liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faKeySet: !!env.FA_KEY, fa: env.FA_KEY ? faPub((await st.get("fa")) || {}) : null, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
   if (p === "/cron") {
     if (!env.OWNER_CODE || req.headers.get("x-internal") !== env.OWNER_CODE) return J({ error: "notfound" }, 404);
     const mark = { at: now, steps: [] };
     if (!FEEDN.loaded) { const s0 = await st.get("feedn"); if (s0 && s0.day === day(now) && !FEEDN.day) { FEEDN.day = s0.day; FEEDN.n = s0.n || {}; FEEDN.by = s0.by || {}; } FEEDN.loaded = true; }
-    try { await faaPull(st, "events"); mark.steps.push("faa"); } catch (e) { mark.steps.push("faa!" + String(e).slice(0, 80)); }
-    try { const o = MEM.get("faa:ops"); if (!o || now - o.at > 600000) await faaPull(st, "ops"); mark.steps.push("ops"); } catch (e) { mark.steps.push("ops!" + String(e).slice(0, 80)); }
+    // a run that is still going is not joined by a second one (each would ask the feeds again); after 3 minutes it counts as lost
+    if (now - CRON_AT < 3 * 60000) return J({ ok: true, busy: true });
+    CRON_AT = now;
+    try {
+    // the FAA is asked alongside the rest, so a slow answer there does not delay the planes; only the notifications wait for it
+    const faaJob = Promise.all([
+      (async () => { try { await faaPull(st, "events"); mark.steps.push("faa"); } catch (e) { mark.steps.push("faa!" + String(e).slice(0, 80)); } })(),
+      (async () => { try { const o = MEM.get("faa:ops"); if (!o || now - o.at > 600000) await faaPull(st, "ops"); mark.steps.push("ops"); } catch (e) { mark.steps.push("ops!" + String(e).slice(0, 80)); } })(),
+    ]);
     await st.put("cronmark", mark);
     try { mark.steps.push("note " + (await runNote(st, now))); } catch (e) { mark.steps.push("note!" + String(e).slice(0, 60)); }
     try { await runFa(st, env, now); mark.steps.push("fa " + JSON.stringify(FBD)); } catch (e) { await st.put("faerr", { at: now, err: String(e).slice(0, 200) }); }
     try { await fedLoad(st); mark.steps.push("feeder " + (await fedKick(st, env, now))); } catch (e) {}
     try { await runLive(st, now); } catch (e) { await st.put("liveerr", { at: now, err: String(e).slice(0, 200) }); }
+    await faaJob;
     try { await runAlerts(env, st, now); } catch (e) { await st.put("alerterr", { at: now, err: String(e).slice(0, 200) }); }
     mark.steps.push("done " + (Date.now() - now) + "ms"); await st.put("cronmark", mark);
     await st.put("feedn", { day: FEEDN.day, n: FEEDN.n, by: FEEDN.by });
+    } finally { CRON_AT = 0; }
     if (Math.floor(now / 60000) % 30 === 0) { for (const [k, v] of await st.list({ prefix: "adb:" })) if (now - v.t > 24 * 3600000) await st.delete(k);
       for (const [k, v] of await st.list({ prefix: "log:" })) if (now - (v.at || 0) > 3 * 86400000) await st.delete(k);
       for (const [k, v] of await st.list({ prefix: "hist:" })) if (now - Math.max(v.at || 0, v.failAt || 0) > 3 * 86400000) await st.delete(k); }
@@ -957,6 +997,12 @@ export async function handle(req, env, st) {
     }
     FED.at = now; FED.ac = ac; FED.loaded = true;
     await st.put("fed", { at: now, ac });
+    // use the reading at once instead of waiting for the timer, also when the direct feeds are resting after a refusal.
+    // The feeder waits 15 seconds for its answer, so it never waits on us for more than 10.
+    if (Object.values(ac).some(Boolean)) {
+      await st.delete("feedpause");
+      await Promise.race([runLive(st, now).catch((e) => st.put("liveerr", { at: now, err: String(e).slice(0, 200) })), new Promise((z) => setTimeout(z, 10000))]);
+    }
     return J({ ok: true, stored: Object.keys(ac).length });
   }
   if (p === "/push/key") return J({ ok: true, key: (await vapid(st)).pub });
@@ -982,15 +1028,16 @@ export async function handle(req, env, st) {
     if (!m || req.method !== "GET" || !(tr.flights || []).some((f) => f.c + f.n === m[1] && f.date === m[2])) return J({ error: "path", message: "Not part of this trip" }, 400);
     const path = p.slice(4), ck = path + url.search;
     let c = cget(ck, 300);
-    if (!c && ((await allUsed(st, now)) + 2 > ALL_CAP || (await monthUsed(st, now)) >= MONTH_CALLS)) return J({ error: "cap", message: "The app has used its flight data for today. Back tomorrow." }, 429);
+    if (!c && ((await allUsed(st, now)) + 2 > ALL_CAP || (await monthUsed(st, now)) + 2 > MONTH_UNITS)) return J({ error: "cap", message: "The app has used its flight data for today. Back tomorrow." }, 429);
     if (!c) {
-      const r = await fetch(UP + path + url.search, { headers: { "x-api-market-key": env.FLIGHT_KEY, accept: "application/json" } });
-      c = { status: r.status, body: await r.text(), ct: r.headers.get("content-type") || "application/json" };
+      let r, rb;
+      try { r = await tfetch(UP + path + url.search, { headers: { "x-api-market-key": env.FLIGHT_KEY, accept: "application/json" } }); rb = await r.text(); }
+      catch (e) { await addTotal(st, now, 2, true); return J({ error: "feed", message: "The flight data source did not answer. Try again." }, 504); }
+      c = { status: r.status, body: rb, ct: r.headers.get("content-type") || "application/json" };
       if (r.ok || r.status === 204 || r.status === 404) cset(ck, c);
       note(su, "followers checked " + m[1], r.ok ? 2 : 0, now);
       await addTotal(st, now, 2, r.ok);
       await st.put("u:" + sid, su);
-      await addTotal(st, now, 2, r.ok);
     }
     return new Response(c.status === 204 ? null : c.body, { status: c.status, headers: { ...H, "content-type": c.ct, "cache-control": "no-store" } });
   }
@@ -1041,7 +1088,7 @@ export async function handle(req, env, st) {
     let hit = cget(ck, ttl(path));
     const kept = hit ? null : await st.get("adb:" + ck);
     if (!hit && kept && now - kept.t < ttl(path) * 1000) hit = kept;
-    const overMe = u.day === day(now) && !owner && (u.units || 0) + c > capOf(u), overMonth = !hit && (await monthUsed(st, now)) >= MONTH_CALLS, overAll = overMonth || (!hit && (await allUsed(st, now)) + c > ALL_CAP);
+    const overMe = u.day === day(now) && !owner && (u.units || 0) + c > capOf(u), overMonth = !hit && (await monthUsed(st, now)) + c > MONTH_UNITS, overAll = overMonth || (!hit && (await allUsed(st, now)) + c > ALL_CAP);
     if (!hit && (overMe || overAll)) {
       if (kept && now - kept.t < 12 * 3600000) {
         note(u, what(path), 0, now, kept.status === 200 ? brief(path, kept.body) : null);
@@ -1065,8 +1112,13 @@ export async function handle(req, env, st) {
       return new Response(si.body, { status: 200, headers: { ...H, "content-type": "application/json", "cache-control": "no-store", "x-cache": "standin", "x-age": String(Math.round((now - si.at) / 1000)) } });
     };
     if (fm && down && now - down < 30 * 60000) { const a = await viaSI(); if (a) return a; }
-    const r = await fetch(UP + path + url.search, { headers: { "x-api-market-key": env.FLIGHT_KEY, accept: "application/json" } });
-    const txt = await r.text();
+    let r, txt;
+    try { r = await tfetch(UP + path + url.search, { headers: { "x-api-market-key": env.FLIGHT_KEY, accept: "application/json" } }); txt = await r.text(); }
+    catch (e) {
+      await addTotal(st, now, c, true);   // no answer in time: it may still be charged, so it is counted
+      if (kept && now - kept.t < 12 * 3600000) return new Response(kept.status === 204 ? null : kept.body, { status: kept.status, headers: { ...H, "content-type": kept.ct, "cache-control": "no-store", "x-cache": "shared", "x-age": String(Math.round((now - kept.t) / 1000)) } });
+      return J({ error: "feed", message: "The flight data source did not answer. Try again." }, 504);
+    }
     const ct = r.headers.get("content-type") || "application/json";
     if (r.status === 429) { await st.put("adbdown", now); const a = await viaSI(); if (a) return a; }
     else if (r.ok && down) await st.delete("adbdown");
@@ -1091,18 +1143,18 @@ export async function handle(req, env, st) {
     let h = (await st.get(hk)) || {};
     if (!body.logOnly && h.day !== today && !(h.failDay === today && ((h.fails || 0) >= 2 || now - h.failAt < 3600000))) {
       const mine = u.day === today && !owner && (u.units || 0) + HIST_UNITS > capOf(u);
-      if (!mine && (await allUsed(st, now)) + HIST_UNITS <= ALL_CAP * 0.8 && (await monthUsed(st, now)) < MONTH_CALLS * 0.8) {
+      if (!mine && (await allUsed(st, now)) + HIST_UNITS <= ALL_CAP * 0.8 && (await monthUsed(st, now)) + HIST_UNITS <= MONTH_UNITS * 0.8) {
         const from = addDays(today, -7), to = addDays(today, -1);
         h = { ...h, fails: h.failDay === today ? (h.fails || 0) + 1 : 1, failDay: today, failAt: now };   // counted before asking, so a failure can never repeat the call
         await st.put(hk, h);
         try {
-          const r = await fetch(UP + "/flights/number/" + m[1] + m[2] + "/" + from + "/" + to + "?dateLocalRole=Departure", { headers: { "x-api-market-key": env.FLIGHT_KEY, accept: "application/json" } });
+          const r = await tfetch(UP + "/flights/number/" + m[1] + m[2] + "/" + from + "/" + to + "?dateLocalRole=Departure", { headers: { "x-api-market-key": env.FLIGHT_KEY, accept: "application/json" } });
           const txt = await r.text(), good = r.ok || r.status === 204 || r.status === 404;
           await addTotal(st, now, HIST_UNITS, r.ok);
           note(u, "past week of " + m[1] + m[2], r.ok ? HIST_UNITS : 0, now); await st.put("u:" + id, u);
           if (good) { h = { day: today, at: now, days: weekOf(r.ok && txt.trim() ? JSON.parse(txt) : [], o, d, from) }; await st.put(hk, h); }
           else { h.err = r.status; await st.put(hk, h); }
-        } catch (e) {}
+        } catch (e) { if (e && e.name === "TimeoutError") await addTotal(st, now, HIST_UNITS, true); }
       }
     }
     const lk = "log:" + k + ":" + o + d, L = (await st.get(lk)) || { L: [] };
@@ -1376,7 +1428,7 @@ export async function handle(req, env, st) {
     out.sort((a, b) => (b.owner - a.owner) || ((b.last || 0) - (a.last || 0)));
     const tt = (await st.get("tot")) || { calls: 0, units: 0, day: "", dcalls: 0, dunits: 0, since: now };
     const td = tt.day === day(now);
-    return J({ ok: true, people: out, cap: DAY_CAP, total: { calls: tt.calls, units: tt.units, todayCalls: td ? tt.dcalls : 0, todayUnits: td ? tt.dunits : 0, since: tt.since, monthCalls: await monthUsed(st, now), monthCap: MONTH_CALLS }, fa: env.FA_KEY ? faPub((await st.get("fa")) || { month: faMonth(now) }) : null, sig: await (async () => { const fb = (await st.get("feedbad")) || null, used = FEEDN.day === day(now) ? (FEEDN.n.lol || 0) : 0; return { since: fb ? fb.since : 0, last: fb ? fb.last : 0, stale: !fb || now - (fb.last || 0) > 30 * 60000, used, budget: FEEDS[0].budget || 480, by: FEEDN.day === day(now) ? FEEDN.by : {} }; })() });
+    return J({ ok: true, people: out, cap: DAY_CAP, total: { calls: tt.calls, units: tt.units, todayCalls: td ? tt.dcalls : 0, todayUnits: td ? tt.dunits : 0, since: tt.since, monthUnits: await monthUsed(st, now), monthCap: MONTH_UNITS }, fa: env.FA_KEY ? faPub((await st.get("fa")) || { month: faMonth(now) }) : null, sig: await (async () => { const fb = (await st.get("feedbad")) || null, used = FEEDN.day === day(now) ? (FEEDN.n.lol || 0) : 0; return { since: fb ? fb.since : 0, last: fb ? fb.last : 0, stale: !fb || now - (fb.last || 0) > 30 * 60000, used, budget: FEEDS[0].budget || 480, by: FEEDN.day === day(now) ? FEEDN.by : {} }; })() });
   }
   if (req.method !== "POST") return J({ error: "notfound" }, 404);
   if (p === "/admin/invite") {
