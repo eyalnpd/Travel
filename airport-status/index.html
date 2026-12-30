@@ -131,7 +131,7 @@ button:focus-visible,a:focus-visible{outline:2px solid #60a5fa;outline-offset:2p
 <div id="welcome" hidden style="display:none;position:fixed;inset:0;background:#0b1220;z-index:50;flex-direction:column;justify-content:center;gap:14px;padding:28px 16px"></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v3.00.1 · Dec 30, 2026';
+const VERSION='beta v3.00.2 · Dec 30, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -699,7 +699,11 @@ const pushOK=()=>('serviceWorker' in navigator)&&('PushManager' in window)&&('No
 const b64k=k=>{const p=k.replace(/-/g,'+').replace(/_/g,'/'),b=atob(p+'==='.slice((p.length+3)%4));return Uint8Array.from(b,c=>c.charCodeAt(0))};
 async function notifOn(){nmsg='';try{if(!pushOK()){notifUi();return}const perm=await Notification.requestPermission();if(perm!=='granted'){notifUi();return}
     const reg=await navigator.serviceWorker.ready,key=(await rcall('/push/key')).key;let sub=await reg.pushManager.getSubscription();if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64k(key)});
-    const j=await rcall('/push/sub',{endpoint:sub.endpoint});meAl=!!j.alerts;lss('pushon','1');await syncPush(true)}catch(e){nmsg='<span style="color:#ff8a8a">Could not turn on notifications: '+esc(/^relay\|/.test(e.message)?emsg(e):String(e.message||e))+'</span>'}notifUi()}
+    const j=await rcall('/push/sub',{endpoint:sub.endpoint,keys:pkeys(sub)});meAl=!!j.alerts;lss('pushon','1');await syncPush(true)}catch(e){nmsg='<span style="color:#ff8a8a">Could not turn on notifications: '+esc(/^relay\|/.test(e.message)?emsg(e):String(e.message||e))+'</span>'}notifUi()}
+// the phone's public keys: with them the relay can put the text inside the notification, readable by this phone only
+const pkeys=s=>{try{const k=s.toJSON().keys;return k&&k.p256dh&&k.auth?{p256dh:k.p256dh,auth:k.auth}:null}catch(e){return null}};
+// phones that turned notifications on before this version send their keys once, by themselves
+async function pushKeys(){if(FOL||!(ocode||uid)||!lsg('pushon')||!pushOK()||Notification.permission!=='granted')return;try{const s=await (await navigator.serviceWorker.ready).pushManager.getSubscription(),k=s&&pkeys(s);if(!k||lsg('pushk')===k.auth)return;await rcall('/push/sub',{endpoint:s.endpoint,keys:k});lss('pushk',k.auth)}catch(e){}}
 async function notifOff(){nmsg='';try{const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();if(sub){try{await rcall('/push/sub',{endpoint:sub.endpoint,off:true})}catch(e){}await sub.unsubscribe()}}catch(e){}lss('pushon','');notifUi()}
 const ago=t=>{if(!t)return '';const d=new Date(t),n=new Date(),hm=d.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',hourCycle:'h23'});if(n-d<3e5)return 'Now';if(d.toDateString()===n.toDateString())return 'Today '+hm;const y=new Date(n-864e5);if(d.toDateString()===y.toDateString())return 'Yesterday '+hm;return d.toLocaleDateString([], {month:'short',day:'numeric'})};
 let ppl=null,pmsg='',inv=null;
@@ -1252,7 +1256,7 @@ $('upd').onclick=async()=>{const b=$('upd');if(b.dataset.busy)return;b.dataset.b
     try{const g=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(g)await Promise.race([g.update(),new Promise(z=>setTimeout(z,3000))])}catch(e){}
     try{if(window.caches){const H={headers:{'content-type':'text/html; charset=utf-8'}};for(const k of await caches.keys()){const c=await caches.open(k);await c.put('./index.html',new Response(txt,H));await c.put('./',new Response(txt,H))}}}catch(e){}
     location.replace(location.pathname+location.search)}catch(e){fail()}};
-verCheck();document.addEventListener('visibilitychange',()=>{if(!document.hidden)verCheck()});window.addEventListener('focus',verCheck);setInterval(verCheck,60000);setInterval(offUi,30000);addEventListener('online',offUi);addEventListener('offline',offUi);
+verCheck();document.addEventListener('visibilitychange',()=>{if(!document.hidden)verCheck()});window.addEventListener('focus',verCheck);setTimeout(pushKeys,5000);setInterval(verCheck,60000);setInterval(offUi,30000);addEventListener('online',offUi);addEventListener('offline',offUi);
 if(!FOL)loadFlights(true);
 if(!uname&&!FOL){$('welcome').hidden=false;$('welcome').style.display='flex'}
 $('ktest').onclick=()=>{if(pkey())testKey();else $('kst').textContent='No key saved yet.'};

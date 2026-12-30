@@ -1,4 +1,4 @@
-const C='apt-v3.00.1',A=['./','./index.html','./manifest.webmanifest','./icon-192.png'];
+const C='apt-v3.00.2',A=['./','./index.html','./manifest.webmanifest','./icon-192.png'];
 const RELAY='https://travel-relay.eyal-6ba.workers.dev';
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>c.addAll(A)))});
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
@@ -11,8 +11,13 @@ e.respondWith((async()=>{const nav=e.request.mode==='navigate',ctl=new AbortCont
     if(r.ok&&!u.search){try{const c=await caches.open(C);await c.put(e.request,r.clone())}catch(err){}}
     return r}
   catch(err){clearTimeout(t);const m=await caches.match(e.request,{ignoreSearch:true})||(nav?(await caches.match('./index.html'))||(await caches.match('./')):null);if(m)return m;throw err}})())});
-// A push arrives with no content. Ask the relay what to show, then show it.
-self.addEventListener('push',e=>{e.waitUntil((async()=>{let msgs=[];
+// A push carries its own text. It is shown at once, even with no connection, and then the relay is told that it arrived.
+// An empty push (sent when the text could not be included) asks the relay what to show.
+const hOf=async()=>{const sub=await self.registration.pushManager.getSubscription();if(!sub)return '';const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(sub.endpoint));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')};
+self.addEventListener('push',e=>{e.waitUntil((async()=>{let msgs=[],own=null;
+  try{own=e.data?e.data.json():null}catch(err){}
+  if(own&&own.title){await self.registration.showNotification(String(own.title).slice(0,80),{body:String(own.body||'').slice(0,200),icon:'icon-192.png',badge:'icon-192.png'});
+    try{const h=await hOf();if(h&&own.id)await fetch(RELAY+'/push/next?e='+h+'&ack='+encodeURIComponent(own.id),{cache:'no-store'})}catch(err){}return}
   try{const sub=await self.registration.pushManager.getSubscription();if(sub){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(sub.endpoint));
     const h=[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');const r=await fetch(RELAY+'/push/next?e='+h,{cache:'no-store'});if(r.ok)msgs=(await r.json()).messages||[]}}catch(err){}
   if(!msgs.length)msgs=[{title:'Travel Status',body:'There is an update on your trip. Open the app to see it.'}];
