@@ -131,7 +131,7 @@ button:focus-visible,a:focus-visible{outline:2px solid #60a5fa;outline-offset:2p
 <div id="welcome" hidden style="display:none;position:fixed;inset:0;background:#0b1220;z-index:50;flex-direction:column;justify-content:center;gap:14px;padding:28px 16px"></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v3.00.2 · Dec 30, 2026';
+const VERSION='beta v3.00.3 · Dec 30, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -501,7 +501,7 @@ async function addInbound(k,num,by,was){const e=fdata.flights[k],l=e&&e.legs&&e.
   sv('fcache',fdata.flights)}
 // once the inbound flight is known, follow that flight by its number so its status stays current
 // how long to wait before asking again: its status only changes when it takes off and when it lands
-function inbWait(g){const now=Date.now(),out=Date.parse(g.out_e||g.out_s),inn=Date.parse(g.in_e||g.in_s);
+function inbWait(g){const now=Date.now(),out=Date.parse(g.out_e||g.out_s),inn=Date.parse(inE(g)||g.in_s);
   if(g.out_a)return !inn?10:now<inn-15*6e4?15:3;
   if(!out)return 10;return now<out-5*6e4?Math.min(30,Math.max(5,Math.round((out-now)/6e4))):5}
 // the inbound plane is done once it has landed at our departure airport, or its arrival time is well past with no report
@@ -520,7 +520,7 @@ const inbLate=g=>{if(!g)return 0;const a=g.in_e&&g.in_s?(Date.parse(g.in_e)-Date
   if(g.out_a||g.sigAir)return a!=null?(a>=15?Math.round(a):0):(d>=35?Math.round(d):0);
   return Math.max(d>=15?Math.round(d):0,a!=null&&a>=15?Math.round(a):0)};
 const inbAir=g=>!!(g&&(g.sigAir||g.off_a||(g.out_a&&Date.now()-Date.parse(g.out_a)>20*6e4)));
-const inbDone=g=>{if(!g)return false;if(g.in_a)return true;const t=Date.parse(g.in_e||g.in_s);return !!t&&Date.now()>t+(g.out_a||g.sigAir?30:360)*6e4};
+const inbDone=g=>{if(!g)return false;if(g.in_a)return true;const t=Date.parse(inE(g)||g.in_s);return !!t&&Date.now()>t+(g.out_a||g.sigAir?30:360)*6e4};
 async function refreshInbound(x,l){const g=l.guess;if(!g||!g.ident||g.in_a||l.out_a||l.cancelled)return;
   // past its landing time with no confirmation: one last look, then rest on the estimate
   if(inbDone(g)){if(g.finalChk)return;g.finalChk=1}
@@ -530,7 +530,7 @@ async function refreshInbound(x,l){const g=l.guess;if(!g||!g.ident||g.in_a||l.ou
     const ref=Date.parse(g.in_s||g.in_e)||depT(l);c.sort((p,q)=>Math.abs(Date.parse(p.in_s)-ref)-Math.abs(Date.parse(q.in_s)-ref));
     const y=c[0];Object.keys(y).forEach(k=>{if(y[k]!=null)g[k]=y[k]});g.liveAt=stamp();
     const norm=t=>String(t||'').toLowerCase().replace(/[^a-z0-9]/g,'');if(l.reg&&g.reg)g.sure=norm(l.reg)===norm(g.reg)}catch(e){}}
-const inbDue=g=>{if(!g||!g.ident||inbDone(g))return 0;const now=Date.now(),out=Date.parse(g.out_e||g.out_s),inn=Date.parse(g.in_e||g.in_s);
+const inbDue=g=>{if(!g||!g.ident||inbDone(g))return 0;const now=Date.now(),out=Date.parse(g.out_e||g.out_s),inn=Date.parse(inE(g)||g.in_s);
   if(!g.out_a)return out&&now>=out+5*6e4?15:0;return inn&&now>=inn-15*6e4?5:0};
 // the free feed cannot be read by a web page directly, so ask through the relay
 const sigGet=async q=>{if(relayOn()&&(ocode||uid))return await rcall('/sig?p='+encodeURIComponent(q));const r=await fetch('https://api.adsb.lol/v2/'+q);if(!r.ok)throw new Error('feed');return await r.json()};
@@ -557,12 +557,14 @@ function faFill(l){const f=l&&l.fa;if(!f)return;
   else if(f.in_e&&!l.out_a&&!l.in_a&&l.faRecAt&&Date.now()-l.faRecAt<120*6e4&&(!l.in_e||l.in_e===l.in_s)&&Math.abs(Date.parse(f.in_e)-Date.parse(l.in_s||f.in_e))>=3*6e4){l.in_e=f.in_e;l.faIn=1}if(f.in_a&&l.in_a&&Math.abs(Date.parse(f.in_a)-Date.parse(l.in_a))>=3*6e4)l.in_a=f.in_a}
 // the inbound flight still reads "not departed" after its departure time: ask the relay, which takes one look at the
 // second source only while the free signal is refused (the relay enforces that, and at most two looks per inbound flight)
+// the inbound plane's arrival: the second source's estimate while it is under 25 minutes old, else what the other sources say
+function inE(g){return g.in_a?g.in_e:g.faIn&&Date.now()-g.faInAt<25*6e4?g.faIn:g.in_e}
 async function inbFa(){if(FOL||!relayOn()||!(ocode||uid))return;let ch=false;
-  for(const x of saved){const k=fkey(x),L=legsOf(x),l=L&&L[0],g=l&&l.guess;if(!g||!isT(x.c,x.n,x.date)||l.out_a||l.cancelled||!(g.sure||g.typed)||!g.ident||g.out_a||g.sigAir||g.in_a)continue;
-    const out=Date.parse(g.out_e||g.out_s),a=AIR.find(q=>q[0]===String(g.ident).slice(0,2));if(!out||!a||Date.now()<out+5*6e4||Date.now()>out+6*3600e3)continue;
+  for(const x of saved){const k=fkey(x),L=legsOf(x),l=L&&L[0],g=l&&l.guess;if(!g||!isT(x.c,x.n,x.date)||l.out_a||l.cancelled||!(g.sure||g.typed)||!g.ident||g.in_a)continue;
+    const out=Date.parse(g.out_e||g.out_s),a=AIR.find(q=>q[0]===String(g.ident).slice(0,2));if(!out||!a||Date.now()<out+5*6e4||Date.now()>out+12*3600e3)continue;
     if(g.ifaAt&&Date.now()-g.ifaAt<5*6e4)continue;g.ifaAt=Date.now();
     try{const j=await rcall('/fa/inb',{k,ident:a[2]+String(g.ident).slice(2).replace(/\D/g,''),o:g.from||'',out});const v=j&&j.v;if(!v)continue;
-      if(v.out_a&&!g.out_a){g.out_a=v.out_a;ch=true}if(v.off_a&&!g.off_a){g.off_a=v.off_a;ch=true}if(v.in_a&&!g.in_a){g.in_a=v.in_a;ch=true}else if(v.in_e&&v.out_a&&g.in_e!==v.in_e){g.in_e=v.in_e;ch=true}if(v.reg&&!g.reg)g.reg=v.reg}catch(e){}}
+      if(v.out_a&&!g.out_a){g.out_a=v.out_a;ch=true}if(v.off_a&&!g.off_a){g.off_a=v.off_a;ch=true}if(v.in_a&&!g.in_a){g.in_a=v.in_a;ch=true}else if(v.in_e&&v.out_a&&!g.sigAir&&g.in_e!==v.in_e){g.in_e=v.in_e;ch=true}if(v.in_e&&!v.in_a&&j.at&&g.faInAt!==j.at){g.faIn=v.in_e;g.faInAt=j.at;ch=true}if(v.reg&&!g.reg)g.reg=v.reg}catch(e){}}
   if(ch){sv('fcache',fdata.flights);fl()}}
 // Trip and watched flights both read the relay's stored answer (free), so what one person's Refresh found reaches everyone
 // following that flight within minutes, without a tap. man = someone tapped Refresh: a flight the main source shows on time in its last 3 hours
@@ -805,7 +807,7 @@ function facts(q){const x=q.x,l=q.L&&q.L[0],k=fkey(x),e=fdata.flights[k],f={q,x,
   if(f.S==='air'&&f.fresh&&!p.g&&ll){f.togo=miDist(p.lat,p.lon,ll[0],ll[1]);if(p.gs>120){f.tta=f.togo/(p.gs*1.15)*60+6;f.pe=f.now+f.tta*6e4;if(Math.abs(f.pe-f.posted)>=3*6e4){f.eta=f.pe;f.ahead=Math.round((f.posted-f.pe)/6e4)}}}
   // the plane that will fly it
   if(['pre','noupd'].includes(f.S)){f.HV=(()=>{try{return hopsView(l)}catch(e){return null}})();f.g=l.regSig?null:((l.chain&&l.chain[0])||l.guess)||null;const g=f.g;f.gsure=!!(g&&(g.sure||g.typed||(l.chain&&l.chain[0]===g)));
-    const inLand=ev.in_land||T0(g&&g.in_a)||0;f.inLand=inLand;f.inDue=f.HV?f.HV.due:g?inLand||T0(g.in_e||g.in_s):0;f.turn=f.inDue?Math.round((f.dep-f.inDue)/6e4):null;
+    const inLand=ev.in_land||T0(g&&g.in_a)||0;f.inLand=inLand;f.inDue=f.HV?f.HV.due:g?inLand||T0(inE(g)||g.in_s):0;f.turn=f.inDue?Math.round((f.dep-f.inDue)/6e4):null;
     f.early=!OLD&&f.S==='pre'&&!inLand&&!ev.in_park&&f.turn!=null&&f.turn<25&&(f.HV||f.gsure)&&!(g&&!f.HV&&inbDone(g))?{n:f.turn}:null}
   return f}
 // does the second source say the same as the airline feed? null = it has said nothing
@@ -832,7 +834,7 @@ function inbTile(f){const l=f.l,k=f.k,ev=f.ev,g=f.g,reg=l.regSig||l.reg||(g&&g.r
   const id=esc(sp2(g.ident)),lm=inbLate(g),buf=n=>n<0?'after your departure time':mins(n)+' before you leave',sigT=g.sigAirAt||(ev.in_off?LVD[k].last&&LVD[k].last.t:0),src=st=>g.sigAir||ev.in_off?trust('ok','plane signal',sigT||T0(g.liveAt),T7):trust(f.gsure?st:'est',f.gsure?'airline feed':'arrivals board',T0(g.liveAt||l.guessAt),T7);
   const now=!f.inLand&&reg?(()=>{const a=acLine(reg,l,l.hex||g.hex);return a&&!/checking|not on trackers/.test(a)?a:''})():'',rest=[sw,now,craft&&craft+'.',own].filter(Boolean).join('<br>');
   if(f.inLand||ev.in_park){const at=ev.in_park,la=f.inLand,b=Math.round((f.dep-(at||la))/6e4);return {...t,v:at?'Here':'Landed',dt:id+(at?' is at your gate':' has landed'),dd:`${la?'Landed '+tm(la,l.from):''}${at?(la?', at':'At')+' the gate '+tm(at,l.from):''}, ${buf(b)}.${g.gate_d?'<br>Gate '+GV(g.gate_d):''}<br>${rest}`+trust(ev.in_land||at||g.sigAir?'ok':'one',ev.in_land||at||g.sigAir?'plane signal':'airline feed',0,T7,'final')}}
-  const due=T0(g.in_e||g.in_s),air=inbAir(g),st=air?'In the air':g.out_a?'Left the gate':'Not departed yet',late=!g.out_a&&!g.sigAir&&due&&f.now>due+5*6e4,over=inbDone(g)&&!g.in_a;
+  const due=T0(inE(g)||g.in_s),air=inbAir(g),st=air?'In the air':g.out_a?'Left the gate':'Not departed yet',late=!g.out_a&&!g.sigAir&&due&&f.now>due+5*6e4,over=inbDone(g)&&!g.in_a;
   if(over||late)return {...t,c:CL.A,sev:1,v:'No update',dt:id+' from '+(g.from||'?')+', no report yet',dd:`It was due ${tm(due,l.from)} ${EST}. No feed says it has landed.<br>${rest}`+src('one'),why:'no news of your plane',whyL:'No feed says your plane has landed yet'};
   const sv=Math.max(sevC(f.turn),lm?1:0),tight=f.turn!=null&&f.turn<25;
   return {...t,c:cOf(sv),sev:sv,v:tight?(f.turn<0?'Too late':f.turn+' min'):lm?'+'+(lm>=60?mins(lm):lm+' min'):'On time',dt:`${id} from ${g.from||'?'}${tight?' lands '+(f.turn<0?'after you are due to leave':f.turn+' min before you leave'):lm?', '+lm+' min late':', on time'}`,dd:`${st}. Lands ${tm(due,l.from)} ${EST}, ${tight&&lm?lm+' min late':buf(f.turn)}.<br>${rest}`+src(g.out_a?'one':'est'),why:lm?'late plane':tight?'short turnaround for your plane':'',whyL:lm?'Your plane is running '+lm+' min late':'Your plane lands only '+f.turn+' min before you leave'}}
