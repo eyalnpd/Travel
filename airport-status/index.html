@@ -51,7 +51,7 @@ button,input,select{font:inherit}button{cursor:pointer}a{color:#9db4ff}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chip{min-height:44px;padding:0 15px;border:0;border-radius:99px;font-size:15px;font-weight:600;background:var(--card);color:var(--mute)}.chip.on{background:#2b4fff;color:#fff}
 .til{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-height:74px;padding:9px 10px;border:0;border-radius:13px;background:var(--card);color:var(--tx);text-align:left;min-width:0}
-.til .t{display:flex;width:100%;justify-content:space-between;align-items:center}.til .tm{flex:1;min-width:0;overflow:hidden;padding-left:4px;font-size:12px;line-height:1.2;font-weight:700;white-space:nowrap;color:var(--mute)}@media(max-width:360px){.til .tm~svg{display:none!important}}
+.til .t{display:flex;width:100%;justify-content:space-between;align-items:center}.til .tm{flex:1;min-width:0;overflow:hidden;padding-left:4px;font-size:12px;line-height:1.2;font-weight:700;white-space:nowrap;color:var(--mute)}@media(max-width:360px){.til .tm{font-size:11px;padding-left:2px;letter-spacing:-.3px}.til .tm~svg{display:none!important}}
 .til .n{font-size:15px;line-height:1.2;font-weight:800;white-space:nowrap}.til .l{font-size:12px;line-height:1.2;color:var(--mute)}
 .pan{background:var(--card);border:1px solid #26335a;border-radius:14px;padding:12px 14px;margin-top:8px;font-size:13px;line-height:1.5;color:var(--mute)}
 .pan .h{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:700;color:var(--tx);margin-bottom:5px}
@@ -139,7 +139,7 @@ button:focus-visible,a:focus-visible{outline:2px solid #60a5fa;outline-offset:2p
 <div id="hello" hidden style="position:fixed;inset:0;background:#0b1220;z-index:50;overflow-y:auto"></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v3.04.0 · Dec 31, 2026';
+const VERSION='beta v3.04.1 · Dec 31, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -804,7 +804,7 @@ const MK={[CL.G]:'circle-check',[CL.A]:'triangle-alert',[CL.R]:'octagon-x',[CL.N
 // icon tiles: {id,i,c,v,l,dt,dd}. One panel open at a time, under the tiles.
 function tiles(its,key='sel'){const n=its.length,span=k=>n===5?(k<3?2:3):n===4||n===2?3:2;
   const on=its.find(t=>t.id===UI[key]);
-  return `<div><div style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px">${its.map((t,k)=>`<button class="til" data-sel="${key}|${t.id}" aria-expanded="${on===t}" style="grid-column:span ${span(k)};box-shadow:inset 0 0 0 ${on===t?2:0}px ${t.c}"><span class="t">${ic(t.i,22,t.c)}${t.tm?`<span class="tm">Term. ${OLD?`<b>${esc(String(t.tm))}</b>`:TV(esc(String(t.tm)))}</span>`:''}${MK[t.c]?ic(MK[t.c],14,t.c):''}</span><span class="n" style="color:${t.c===CL.A||t.c===CL.R?t.c:'#eef2ff'}">${t.v}</span><span class="l">${t.l}</span></button>`).join('')}</div>${on?`<div class="pan" style="border-color:${on.c}66"><div class="h">${ic(on.i,19,on.c)}<span>${on.dt}</span></div>${on.dd}</div>`:''}</div>`}
+  return `<div><div style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px">${its.map((t,k)=>`<button class="til" data-sel="${key}|${t.id}" aria-expanded="${on===t}" style="grid-column:span ${span(k)};box-shadow:inset 0 0 0 ${on===t?2:0}px ${t.c}"><span class="t">${ic(t.i,22,t.c)}${t.tm?`<span class="tm">Term. ${OLD?`<b>${esc(String(t.tm))}</b>`:TV(esc(String(t.tm)))}</span>`:''}${t.mph?`<span class="tm"><b style="color:${OLD?CL.M:'#dfe7ff'}">${t.mph}</b><span style="font-weight:500;letter-spacing:-.4px"> mph</span></span>`:''}${MK[t.c]?ic(MK[t.c],14,t.c):''}</span><span class="n" style="color:${t.c===CL.A||t.c===CL.R?t.c:'#eef2ff'}">${t.v}</span><span class="l">${t.l}</span></button>`).join('')}</div>${on?`<div class="pan" style="border-color:${on.c}66"><div class="h">${ic(on.i,19,on.c)}<span>${on.dt}</span></div>${on.dd}</div>`:''}</div>`}
 const verdict=(c,t,s,i)=>`<div style="display:flex;align-items:center;gap:11px;background:${c}1c;border-radius:14px;padding:10px 13px">${ic(i||{[CL.G]:'shield-check',[CL.A]:'triangle-alert',[CL.R]:'octagon-x',[CL.N]:'circle-help'}[c],26,c)}<div style="min-width:0"><div style="font-size:16px;font-weight:800;color:${c}">${t}</div><div style="font-size:13px;line-height:1.35;color:#dfe7ff">${s}</div></div></div>`;
 const big2=(a,b,c)=>`${a} <span style="font-size:16px;font-weight:700;letter-spacing:0${c?';color:'+c:''}">${b}</span>`;
 let HDT=null;   // the flight whose details the main card opens
@@ -852,7 +852,7 @@ const isDay=x=>x.date===ymd(0)?'':dn(x.date,1);
 function inbTile(f){const l=f.l,k=f.k,ev=f.ev,g=f.g,reg=l.regSig||l.reg||(g&&g.reg),craft=[reg&&'Tail '+esc(reg),l.type||(g&&g.type)].filter(Boolean).join(', '),t={id:'inb',i:'plane',l:'Your plane',c:CL.G,sev:0};
   if(f.S==='air'||f.S==='out'){const p=f.p,sig=trust('ok','plane signal',p&&p.t,T7);
     const mv=f.fresh&&f.now-p.t>=2*6e4&&(p.vr==null?p.alt<18000:Math.abs(p.vr)>600);   // climbing or descending: a height from 2 minutes ago is not its height now
-    if(f.fresh&&!p.g)return {...t,...(mv?{v:'In the air'}:{l:'Altitude',v:(Math.round((p.alt||0)/100)*100).toLocaleString('en-US')+' ft'}),dt:esc(l.reg||l.regSig||f.nm)+' is in the air',dd:`Speed ${Math.round(p.gs*1.15)} mph${f.togo!=null?' \u00b7 '+Math.round(f.togo)+' mi to go':''}<br>${esc(l.type||'')}${sig}`};
+    if(f.fresh&&!p.g)return {...t,...(mv?{v:'In the air'}:{l:'Altitude',mph:p.gs>0?Math.round(p.gs*1.15):0,v:(Math.round((p.alt||0)/100)*100).toLocaleString('en-US')+' ft'}),dt:esc(l.reg||l.regSig||f.nm)+' is in the air',dd:`Speed ${Math.round(p.gs*1.15)} mph${f.togo!=null?' \u00b7 '+Math.round(f.togo)+' mi to go':''}<br>${esc(l.type||'')}${sig}`};
     if(f.fresh&&f.S==='out')return {...t,v:p.gs>1?'Taxiing':'Stopped',dt:esc(l.reg||f.nm)+' is on the ground at '+l.from,dd:(p.gs>1?'Moving at '+Math.round(p.gs*1.15)+' mph':'Not moving right now')+'<br>'+esc(l.type||'')+sig};
     const nw=l.reg?acLine(l.reg,{from:l.to,fll:l.tll},l.hex):'';return {...t,c:CL.N,v:'No signal',dt:'This plane is not heard right now',dd:[nw&&!/not on trackers|checking/.test(nw)?nw:'Times come from the airline feed until it is heard again.',craft].filter(Boolean).join('<br>')}}
   const sevC=n=>n<5?3:n<25?2:0,cOf=s=>s>=2?CL.R:s?CL.A:CL.G,sw=swapLine(l,g?sp2(g.ident)+' from '+(g.from||'?'):reg?'tail '+reg:'');
