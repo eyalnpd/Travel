@@ -24,10 +24,10 @@ export async function wifi(st, reg, now, get) {
       const today = new Date(now).toISOString().slice(0, 10), n = (await st.get("wfn")) || {};
       if (n.day === today && n.n >= CAP) return c ? c.v : { kind: "unk" };
       await st.put("wfn", { day: today, n: (n.day === today ? n.n : 0) + 1 });
-      let v = null;
-      try { const r = await get(SRC + reg, { headers: { accept: "text/html" } }); if (r.status === 404) v = { kind: "unk" }; else if (r.ok) v = parse(await r.text(), reg); } catch (e) {}
-      const o = v ? { at: now, v } : { at: now, bad: 1, v: c && now - (c.good || c.at) < 7 * 864e5 && !c.bad ? c.v : { kind: "unk" } };
-      await st.put(k, o); return o.v;
+      let v = null, code = 0;
+      try { const r = await get(SRC + reg, { headers: { accept: "text/html" } }); code = r.status; if (r.status === 404) v = { kind: "unk" }; else if (r.ok) v = parse(await r.text(), reg); } catch (e) {}
+      const o = v ? { at: now, v } : { at: now, bad: 1, v: c && now - (c.good || c.at) < 7 * 864e5 && !c.bad ? c.v : { kind: "unk", err: 1 } };
+      await st.put(k, o); await st.put("wfl", { at: now, ok: !!v, status: code }); return o.v;
     } finally { delete BUSY[reg]; }
   })();
 }
