@@ -51,7 +51,7 @@ button,input,select{font:inherit}button{cursor:pointer}a{color:#9db4ff}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chip{min-height:44px;padding:0 15px;border:0;border-radius:99px;font-size:15px;font-weight:600;background:var(--card);color:var(--mute)}.chip.on{background:#2b4fff;color:#fff}
 .til{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-height:74px;padding:9px 10px;border:0;border-radius:13px;background:var(--card);color:var(--tx);text-align:left;min-width:0}
-.til .t{display:flex;width:100%;justify-content:space-between;align-items:center}
+.til .t{display:flex;width:100%;justify-content:space-between;align-items:center}.til .tm{flex:1;min-width:0;overflow:hidden;padding-left:4px;font-size:12px;line-height:1.2;font-weight:700;white-space:nowrap;color:var(--mute)}@media(max-width:360px){.til .tm~svg{display:none!important}}
 .til .n{font-size:15px;line-height:1.2;font-weight:800;white-space:nowrap}.til .l{font-size:12px;line-height:1.2;color:var(--mute)}
 .pan{background:var(--card);border:1px solid #26335a;border-radius:14px;padding:12px 14px;margin-top:8px;font-size:13px;line-height:1.5;color:var(--mute)}
 .pan .h{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:700;color:var(--tx);margin-bottom:5px}
@@ -804,7 +804,7 @@ const MK={[CL.G]:'circle-check',[CL.A]:'triangle-alert',[CL.R]:'octagon-x',[CL.N
 // icon tiles: {id,i,c,v,l,dt,dd}. One panel open at a time, under the tiles.
 function tiles(its,key='sel'){const n=its.length,span=k=>n===5?(k<3?2:3):n===4||n===2?3:2;
   const on=its.find(t=>t.id===UI[key]);
-  return `<div><div style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px">${its.map((t,k)=>`<button class="til" data-sel="${key}|${t.id}" aria-expanded="${on===t}" style="grid-column:span ${span(k)};box-shadow:inset 0 0 0 ${on===t?2:0}px ${t.c}"><span class="t">${ic(t.i,22,t.c)}${MK[t.c]?ic(MK[t.c],14,t.c):''}</span><span class="n" style="color:${t.c===CL.A||t.c===CL.R?t.c:'#eef2ff'}">${t.v}</span><span class="l">${t.l}</span></button>`).join('')}</div>${on?`<div class="pan" style="border-color:${on.c}66"><div class="h">${ic(on.i,19,on.c)}<span>${on.dt}</span></div>${on.dd}</div>`:''}</div>`}
+  return `<div><div style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px">${its.map((t,k)=>`<button class="til" data-sel="${key}|${t.id}" aria-expanded="${on===t}" style="grid-column:span ${span(k)};box-shadow:inset 0 0 0 ${on===t?2:0}px ${t.c}"><span class="t">${ic(t.i,22,t.c)}${t.tm?`<span class="tm">Term. ${OLD?`<b>${esc(String(t.tm))}</b>`:TV(esc(String(t.tm)))}</span>`:''}${MK[t.c]?ic(MK[t.c],14,t.c):''}</span><span class="n" style="color:${t.c===CL.A||t.c===CL.R?t.c:'#eef2ff'}">${t.v}</span><span class="l">${t.l}</span></button>`).join('')}</div>${on?`<div class="pan" style="border-color:${on.c}66"><div class="h">${ic(on.i,19,on.c)}<span>${on.dt}</span></div>${on.dd}</div>`:''}</div>`}
 const verdict=(c,t,s,i)=>`<div style="display:flex;align-items:center;gap:11px;background:${c}1c;border-radius:14px;padding:10px 13px">${ic(i||{[CL.G]:'shield-check',[CL.A]:'triangle-alert',[CL.R]:'octagon-x',[CL.N]:'circle-help'}[c],26,c)}<div style="min-width:0"><div style="font-size:16px;font-weight:800;color:${c}">${t}</div><div style="font-size:13px;line-height:1.35;color:#dfe7ff">${s}</div></div></div>`;
 const big2=(a,b,c)=>`${a} <span style="font-size:16px;font-weight:700;letter-spacing:0${c?';color:'+c:''}">${b}</span>`;
 let HDT=null;   // the flight whose details the main card opens
@@ -870,7 +870,7 @@ function inbTile(f){const l=f.l,k=f.k,ev=f.ev,g=f.g,reg=l.regSig||l.reg||(g&&g.r
   return {...t,c:cOf(sv),sev:sv,v:tight?(f.turn<0?'Too late':f.turn+' min'):lm?'+'+(lm>=60?mins(lm):lm+' min'):'On time',dt:`${id} from ${g.from||'?'}${tight?' lands '+(f.turn<0?'after you are due to leave':f.turn+' min before you leave'):lm?', '+lm+' min late':', on time'}`,dd:`${st}. Lands ${tm(due,l.from)} ${EST}, ${tight&&lm?lm+' min late':buf(f.turn)}.<br>${rest}`+src(g.out_a?'one':'est'),why:lm?'late plane':tight?'short turnaround for your plane':'',whyL:lm?'Your plane is running '+lm+' min late':'Your plane lands only '+f.turn+' min before you leave'}}
 function gateTile(f,nx){const t={id:'gt',i:'door-open',l:'Gate',sev:0,c:CL.G};let l=f.l,w='o',pre='';
   if(f.S==='air'||f.S==='out'||f.S==='landed'||f.S==='done'){if(nx&&nx.l){l=nx.l;pre='Next gate '}else{w='d';pre='Arrival gate '}t.l=pre.trim()}
-  const g=l['gate_'+w],term=l['term_'+w],same=pre==='Next gate '&&term&&f.l.term_d?(String(term)===String(f.l.term_d)?', the same terminal you land in':', you land in '+TV(f.l.term_d)):'',F=pre==='Next gate '?nx:f;
+  const g=l['gate_'+w],term=t.tm=l['term_'+w]||'',same=pre==='Next gate '&&term&&f.l.term_d?(String(term)===String(f.l.term_d)?', the same terminal you land in':', you land in '+TV(f.l.term_d)):'',F=pre==='Next gate '?nx:f;
   const two=g&&l.fa&&String(l.fa['gate_'+w]||'')===String(g)&&!l['gFa_'+w],tr=l['gFa_'+w]?trust('one','2nd source',l.faRecAt,T7):trust(two?'two':'one','airline feed',F.fat,T7),T=(term?'Terminal '+TV(term)+same:'')+(w==='d'&&l.belt?(term?'<br>':'')+'Bags: belt '+GV(l.belt):'');
   if(!g)return {...t,c:CL.N,v:'Not yet',dt:(pre||'Gate ').trim()+' not posted',dd:T+tr};
   const chg=w==='o'&&l.gate0&&l.gate0!==g;
