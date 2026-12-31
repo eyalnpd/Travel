@@ -44,6 +44,7 @@ button,input,select{font:inherit}button{cursor:pointer}a{color:#9db4ff}
 .bp{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;min-height:48px;border:0;border-radius:12px;background:#2b4fff;color:#fff;font-size:16px;font-weight:700}.bp.s{background:#22305a}
 .fd{display:block;background:#0f1730;border:1px solid #34467a;border-radius:12px;padding:8px 13px}.fd span{display:block;font-size:12px;color:var(--mute)}
 .fd input,.fd select{width:100%;border:0;outline:0;padding:2px 0;background:transparent;color:var(--tx);font-size:18px;font-weight:700;border-radius:0;-webkit-appearance:none;appearance:none}
+.fd:has(#fnx){position:relative}#fnx{position:absolute;top:8px;right:4px;width:44px;height:44px;display:flex;align-items:center;justify-content:center;border:0;padding:0;background:transparent;color:var(--tx)}#fnx i{display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:#34467a}
 .fd:focus-within{border-color:#60a5fa}
 .fd input::placeholder{color:#5b6a96;opacity:1}option{background:#141d33;color:#eef2ff}
 .se{width:100%;min-height:48px;background:#0f1730;border:1px solid #34467a;border-radius:12px;color:var(--tx);padding:0 13px;font-size:16px}
@@ -116,7 +117,7 @@ button:focus-visible,a:focus-visible{outline:2px solid #60a5fa;outline-offset:2p
 <div id="chips" class="chips"></div>
 <select class="se" id="more" hidden></select>
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-<label class="fd"><span>Flight no.</span><input id="fn" autocomplete="off" inputmode="numeric" pattern="[0-9]*" maxlength="8" placeholder="2407"></label>
+<label class="fd"><span>Flight no.</span><input id="fn" autocomplete="off" inputmode="numeric" pattern="[0-9]*" maxlength="8" placeholder="2407"><button type="button" id="fnx" aria-label="Clear the flight number" hidden></button></label>
 <label class="fd"><span>Day</span><select id="dsel"><option value="0">Today</option><option value="1">Tomorrow</option><option value="2">In 2 days</option></select></label>
 </div>
 <div id="addn"></div>
@@ -137,7 +138,7 @@ button:focus-visible,a:focus-visible{outline:2px solid #60a5fa;outline-offset:2p
 <div id="hello" hidden style="position:fixed;inset:0;background:#0b1220;z-index:50;overflow-y:auto"></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v3.02.2 · Dec 31, 2026';
+const VERSION='beta v3.02.3 · Dec 31, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -1161,10 +1162,14 @@ function addUi(){put('chips',chips.map(c=>`<button class="chip${c===sel?' on':''
   if(AD.busy)h=`<div class="nt">Looking up ${esc(AD.nm)}\u2026</div>`;
   else if(AD.msg)h=`<div class="nt" style="color:${AD.mc||'#ff8a8a'}">${AD.msg}</div>`;
   else if(l){const [t,,]=stat(l),p=ordered().map(q=>({q,l:q.L&&q.L[q.L.length-1]})).filter(o=>o.l&&o.l.to===l.from&&arrT(o.l)<depT(l)&&depT(l)-arrT(o.l)<24*36e5).pop();
-    h=`<div style="background:#141d33;border:1px solid ${CL.G};border-radius:14px;padding:12px 14px"><div style="display:flex;align-items:center;gap:8px;font-size:17px;font-weight:800">${ic('circle-check',20,CL.G)}${esc(AD.nm)}, ${l.from} \u2192 ${l.to}</div><div style="font-size:14px;color:#dfe7ff;margin-top:3px">${dn(AD.q.date,1)} ${tm(l.out_a||l.out_e||l.out_s,l.from)} \u2192 ${tm(l.in_a||l.in_e||l.in_s,l.to)} \u00b7 ${t.toLowerCase()}</div>${p?`<div style="font-size:13px;color:${CL.M};margin-top:2px">Connects from ${nmOf(p.q.x)} with ${mins(Math.round((depT(l)-arrT(p.l))/6e4))}</div>`:''}</div>`}
+    h=`<div style="background:#141d33;border:1px solid ${CL.G};border-radius:14px;padding:12px 14px"><div style="display:flex;align-items:center;gap:8px;font-size:17px;font-weight:800">${ic('circle-check',20,CL.G)}${esc(AD.nm)}, ${l.from} \u2192 ${l.to}</div><div style="font-size:14px;color:#dfe7ff;margin-top:3px">${dn(AD.q.date,1)} ${tm(l.out_a||l.out_e||l.out_s,l.from)} \u2192 ${tm(l.in_a||l.in_e||l.in_s,l.to)} \u00b7 ${t.toLowerCase()}</div>${p?`<div style="font-size:13px;color:${CL.M};margin-top:2px">Connects from ${nmOf(p.q.x)} with ${mins(Math.round((depT(l)-arrT(p.l))/6e4))}</div>`:''}</div>${landedL(l)?'<div style="font-size:14px;color:#dfe7ff;padding:10px 12px;margin-top:4px">Already landed, so it can\u2019t be added to a trip.</div>':''}`}
   else if(AD.L)h=`<div class="nt">${esc(AD.nm)} has ${AD.L.length} flights that day. Which one?</div><div class="chips" style="margin-top:8px">${AD.L.map((l,k)=>`<button class="chip on" data-leg="${k}">${l.from} \u2192 ${l.to}, ${tm(l.out_s,l.from)}</button>`).join('')}</div>`;
   put('addn',h);$('addn').hidden=!h;
-  const wf=!!UI.addW;$('addf').innerHTML=wf?ic('eye',18)+'Just watch':ic('plus',18)+'Add to my trip';$('addw').innerHTML=wf?ic('plus',18)+'Add to my trip':ic('eye',18)+'Just watch';if(wf&&!addUi.t){addUi.t=1;$('tailadd').hidden=false}}
+  const wf=!!UI.addW;$('addf').innerHTML=wf?ic('eye',18)+'Just watch':ic('plus',18)+'Add to my trip';$('addw').innerHTML=wf?ic('plus',18)+'Add to my trip':ic('eye',18)+'Just watch';if(wf&&!addUi.t){addUi.t=1;$('tailadd').hidden=false}
+  $(wf?'addw':'addf').hidden=!!(l&&landedL(l));$(wf?'addf':'addw').hidden=false;$('fnx').hidden=!$('fn').value}
+const landedL=l=>stat(l)[0]==='Landed';   // a landed flight has no trip left to track: it can be watched, not added
+$('fnx').innerHTML='<i><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></i>';
+$('fnx').onclick=e=>{e.preventDefault();clearTimeout(lookT);AD={};$('fn').value='';addUi();$('fn').focus()};
 function addLook(){const n=$('fn').value.replace(/\D/g,''),key=adKey();if(!n)return Promise.resolve(false);if(AD.key===key&&(AD.busy||AD.pick||AD.L))return AD.busy||Promise.resolve(!!AD.pick);
   const q={c:sel,n,o:'',d:'',date:ymd(day)},nm=sel+' '+n,no=(m,c)=>{AD={key,nm,msg:m,mc:c};addUi();return Promise.resolve(false)};
   if(FOL)return no('You are following someone else\u2019s trip. Stop following on the Trip tab to build your own.',CL.A);if(!live())return no(emsg('nokey'));
@@ -1173,9 +1178,10 @@ function addLook(){const n=$('fn').value.replace(/\D/g,''),key=adKey();if(!n)ret
     AD=!L?{key,nm,msg:e&&e.error?esc(String(e.error)):'Could not find '+nm+' for '+(day?lab(day):'today')+'. Check the airline and the number.'}:L.length>1?{key,nm,q,L}:{key,nm,q,pick:L[0]};addUi();keyUi();return !!AD.pick})();
   AD={key,nm,busy:run};addUi();return run}
 async function addGo(w){clearTimeout(lookT);const f=$('fn');if(!f.value.replace(/\D/g,'')){AD={msg:'Type the flight number first.'};addUi();f.focus();return}
-  if(!AD.pick||AD.key!==adKey())await addLook();if(!AD.pick)return;const {q,pick,nm}=AD;AD={};f.value='';addLeg(q,pick,nm,w);UI.addW=0;addUi()}
+  if(!AD.pick||AD.key!==adKey())await addLook();if(!AD.pick||(!w&&landedL(AD.pick)))return;const {q,pick,nm}=AD;AD={};f.value='';addLeg(q,pick,nm,w);UI.addW=0;addUi()}
 $('addf').onclick=()=>addGo(UI.addW?1:0);$('addw').onclick=()=>addGo(UI.addW?0:1);
-let lookT;$('fn').addEventListener('change',()=>{clearTimeout(lookT);lookT=setTimeout(addLook,350)});   // wait a moment: a tap on Add must land before the page moves$('fn').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();e.target.blur()}});
+let lookT;$('fn').addEventListener('change',()=>{clearTimeout(lookT);lookT=setTimeout(addLook,350)});   // wait a moment: a tap on Add must land before the page moves
+$('fn').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();e.target.blur()}});
 $('fn').addEventListener('input',()=>{const f=$('fn'),v=f.value.replace(/\D/g,'').slice(0,4);if(f.value!==v)f.value=v;addUi()});
 $('dsel').onchange=()=>{day=+$('dsel').value;AD={};addUi();addLook()};
 function addLeg(q,pick,nm,w){const e=fdata.flights[fkey(q)];if(e&&e.legs&&e.legs.length>1){e.legs=[pick];sv('fcache',fdata.flights)}
@@ -1353,7 +1359,7 @@ function showRoute(){const {o,d,date}=rsel,e=rdata.routes[o+'-'+d+'_'+date],ll=l
   let h=`<div style="font-size:17px;font-weight:800">${esc(o)} \u2192 ${esc(d)} <span style="font-size:13px;font-weight:600;color:${CL.M}">${dn(date,1)}</span></div>`;const nt=t=>`<div class="nt" style="margin:6px 0">${t}</div>`;
   if(!e)h+=nt(live()?'Searching\u2026':emsg('nokey'));else if(e.error)h+=nt(esc(e.error));else if(!e.flights.length)h+=nt('No flights found. Checked '+hmL(Date.parse(e.checked))+'.');
   else h+=(pa?nt('Flights leaving after you land at '+tm(pa,o)):'')+e.flights.filter(f=>!pa||depT(f)-pa>=20*6e4||(f.ident&&isT(f.ident.slice(0,2),f.ident.slice(2),date))).map(f=>{const m=(f.ident||'').match(/^([A-Z0-9]{2})(\d{1,4})$/),[t]=stat(f),gap=pa?Math.round((depT(f)-pa)/6e4):null,on=m&&isT(m[1],m[2],date),c=t==='On time'||t==='Landed'?CL.G:t==='Cancelled'||t==='Diverted'?CL.R:/Delay/.test(t)?CL.A:CL.B;
-    return `<button class="fo" style="padding:9px 0;border-top:1px solid #26335a" ${m?`data-tk="${m[1]}|${m[2]}|${o}|${d}|${date}|${f.out_e||f.out_s||''}|${f.in_e||f.in_s||''}"`:'disabled'}>${ic(on?'circle-check':'plus',21,on?CL.G:CL.B)}<span class="m">${esc(sp2(f.ident))}<span class="s">${tm(f.out_a||f.out_e||f.out_s,f.from)} \u2192 ${tm(f.in_a||f.in_e||f.in_s,f.to)}${gap!=null?`, <span style="color:${gap<45?CL.A:'inherit'}">${mins(gap)} to connect</span>`:''}</span></span><span class="r">${col(t,c)}</span></button>`}).join('')+nt('Tap a flight to add it to your trip. Checked '+hmL(Date.parse(e.checked))+'.');
+    return `<button class="fo" style="padding:9px 0;border-top:1px solid #26335a" ${m&&(on||t!=='Landed')?`data-tk="${m[1]}|${m[2]}|${o}|${d}|${date}|${f.out_e||f.out_s||''}|${f.in_e||f.in_s||''}"`:'disabled'}>${ic(on?'circle-check':t==='Landed'?'plane-landing':'plus',21,on?CL.G:t==='Landed'?CL.M:CL.B)}<span class="m">${esc(sp2(f.ident))}<span class="s">${tm(f.out_a||f.out_e||f.out_s,f.from)} \u2192 ${tm(f.in_a||f.in_e||f.in_s,f.to)}${gap!=null?`, <span style="color:${gap<45?CL.A:'inherit'}">${mins(gap)} to connect</span>`:''}</span></span><span class="r">${col(t,c)}</span></button>`}).join('')+nt('Tap a flight to add it to your trip. Checked '+hmL(Date.parse(e.checked))+'.');
   $('res').innerHTML=`<div class="card" style="padding:12px 14px"><div>${h}</div></div>`}
 // which: 'trip' or 'watch' when someone tapped that tab's Refresh, nothing when the app loads by itself
 async function loadFlights(force,which){if(busy)return;busy=which||'trip';fl();const man=!!which,list=which==='watch'?watch:saved;
