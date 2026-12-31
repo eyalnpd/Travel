@@ -140,7 +140,7 @@ button:focus-visible,a:focus-visible{outline:2px solid #60a5fa;outline-offset:2p
 <div id="hello" hidden style="position:fixed;inset:0;background:#0b1220;z-index:50;overflow-y:auto"></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v3.04.5 · Dec 31, 2026';
+const VERSION='beta v3.04.6 · Dec 31, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -387,32 +387,38 @@ function wxAt(code,ll,when){const c=wxc[code];if(!c){wxLoad(code,ll);return (ll|
 const tafc={},tafp={};
 const ICAO4=c=>({HNL:'PHNL',OGG:'PHOG',ANC:'PANC',KOA:'PHKO',LIH:'PHLI',SJU:'TJSJ'}[c]||('K'+c));
 function tafLoad(code){if(!code||tafp[code])return;const c=tafc[code];if(c&&(Date.now()-c.at<30*6e4||Date.now()-(c.no||0)<5*6e4))return;tafp[code]=1;
-  fetch('https://aviationweather.gov/api/data/taf?ids='+ICAO4(code)+'&format=json').then(r=>r.ok?r.json():Promise.reject()).then(j=>{tafc[code]={at:Date.now(),f:(j&&j[0]&&j[0].fcsts)||null};delete tafp[code];fl();showRes();})
-   .catch(()=>{const c=tafc[code];tafc[code]=c&&c.f?{...c,no:Date.now()}:{at:Date.now(),f:null,err:1};delete tafp[code];fl();showRes()})}
+  // through the relay: aviationweather.gov does not let a web page read it, so a phone can never ask it directly
+  rcall('/taf?ap='+encodeURIComponent(code)).then(j=>{tafc[code]={at:j.at||Date.now(),f:j.f&&j.f.length&&!farFrom(j,APLL[code])?j.f:null}})
+   .catch(()=>{const c=tafc[code];tafc[code]=c&&c.f&&Date.now()-c.at<3*36e5?{...c,no:Date.now()}:{at:Date.now()-25*6e4,f:null,err:1}}).finally(()=>{delete tafp[code];fl();showRes()})}
+const farFrom=(v,ll)=>!!(ll&&v.lat!=null&&v.lon!=null&&(Math.abs(v.lat-ll[0])>.4||Math.abs(v.lon-ll[1])>.5));
 const WXW={TS:'thunderstorms',SN:'snow',RA:'rain',DZ:'drizzle',FG:'fog',BR:'mist',HZ:'haze',GR:'hail',PL:'ice pellets',SG:'snow grains',IC:'ice crystals',UP:'precipitation',FU:'smoke',SQ:'squalls',GS:'small hail'};
 function wxWords(str){if(!str)return '';return str.split(/\s+/).map(t=>{let p=t.startsWith('-')?'light ':t.startsWith('+')?'heavy ':'';t=t.replace(/^[-+]|^VC/g,'');let fz=/FZ/.test(t)?'freezing ':'',sh=/SH/.test(t)?' showers':'';t=t.replace(/FZ|SH|BL|DR|MI|PR|BC/g,'');const w=[];for(let i=0;i<t.length;i+=2){const k=t.slice(i,i+2);if(WXW[k])w.push(WXW[k])}return w.length?p+fz+w.join(' and ')+sh:''}).filter(Boolean).join(', ')}
 function tafDesc(f){const vis=f.visib==null?null:(String(f.visib).includes('+')?99:+f.visib);let ceil=null;(f.clouds||[]).forEach(c=>{if(/BKN|OVC|VV/.test(c.cover)&&c.base!=null&&(ceil==null||c.base<ceil))ceil=c.base});if(f.vertVis!=null)ceil=Math.min(ceil==null?1e9:ceil,f.vertVis*100);
   const g=f.wgst?Math.round(f.wgst*1.15):0,wsp=f.wspd?Math.round(f.wspd*1.15):0,wx=wxWords(f.wxString);
   const bad=/TS|SN|FZ|FG|GR|PL|IC|SQ/.test(f.wxString||'')||(vis!=null&&vis<3)||(ceil!=null&&ceil<1000)||g>=35;
-  const p=[];if(wx)p.push(wx);else if(!(f.clouds||[]).some(c=>/BKN|OVC/.test(c.cover)))p.push((f.clouds||[]).some(c=>/SCT|FEW/.test(c.cover))?'partly cloudy':'clear');else p.push('cloudy');
-  if(vis!=null)p.push(vis>=99?'6+ mi visibility':vis+' mi visibility');if(ceil!=null&&ceil<10000)p.push('ceiling '+ceil.toLocaleString()+' ft');
-  p.push(g>=20?'gusts '+g+' mph':'wind '+wsp+' mph');return {txt:p.join(', '),bad}}
+  // only what this part of the forecast really says: a "at times" part often leaves out clouds or wind
+  const cv=(f.clouds||[]).map(c=>c.cover).join(' '),sky=wx||(/BKN|OVC|VV/.test(cv)?'cloudy':/SCT|FEW/.test(cv)?'partly cloudy':/SKC|CLR|CAVOK|NSC|NCD/.test(cv)?'clear':''),p=[];
+  if(vis!=null&&vis<6)p.push(vis+' mi visibility');if(ceil!=null&&ceil<3000)p.push('clouds at '+ceil.toLocaleString()+' ft');
+  if(f.wspd!=null)p.unshift('wind '+wsp+' mph'+(g>=25?', gusts '+g:''));return {sky,rest:p.join(' \u00b7 '),bad}}
 // What the weather is now, from the airport's own report, through the relay. Older than 90 min, or a report of another place, is never called Actual.
 const obc={},obp={};
 function obLoad(code){const c=obc[code];if(!code||obp[code]||blocked||(c&&Date.now()-c.at<(c.err?5:10)*6e4))return;obp[code]=1;
   rcall('/wx?ap='+encodeURIComponent(code)).then(j=>{obc[code]={at:Date.now(),v:j.now||null}}).catch(()=>{obc[code]={at:Date.now(),v:c&&c.v||null,err:1}}).finally(()=>{delete obp[code];fl();showRes()})}
 function obNow(code,ll){obLoad(code);const v=obc[code]&&obc[code].v;ll=ll||APLL[code];if(!v||v.f==null||!v.t||Date.now()-v.t>90*6e4)return null;
-  if(ll&&v.lat!=null&&v.lon!=null&&(Math.abs(v.lat-ll[0])>.4||Math.abs(v.lon-ll[1])>.5))return null;
+  if(farFrom(v,ll))return null;
   let ceil=null;(v.c||[]).forEach(c=>{if(/BKN|OVC|OVX|VV/.test(c.cover)&&c.base!=null&&(ceil==null||c.base<ceil))ceil=c.base});if(v.vv!=null)ceil=Math.min(ceil==null?1e9:ceil,v.vv*100);
   const cv=(v.c||[]).map(c=>c.cover).join(' '),sky=wxWords(v.x)||(/BKN|OVC|OVX|VV/.test(cv)?'cloudy':/SCT|FEW/.test(cv)?'partly cloudy':/CLR|SKC|CAVOK|NSC|NCD/.test(cv)?'clear':''),low=ceil!=null&&ceil<1000,dim=v.v!=null&&v.v<3,hz=/TS|SN|FZ|FG|GR|PL|IC|SQ/.test(v.x||'');
   const bad=hz||low||dim||(v.g||0)>=35;
   return {t:v.t,bad,word:hz?wxWord(sky):low?'Low clouds':dim?'Low visibility':'Windy',html:`<span style="color:${bad?'#fbbf24':'#dfe7ff'}">${v.f}\u00b0F${sky?' '+up1(sky):''}</span>${v.w!=null?' \u00b7 wind '+v.w+' mph':''}${v.g>=25?', gusts '+v.g:''}${low?' \u00b7 clouds at '+ceil.toLocaleString()+' ft':''}${dim?' \u00b7 '+v.v+' mi visibility':''}`}}
+function wxTemp(code,ll,t){wxLoad(code,ll);const c=wxc[code];if(!c||c.err||!c.h)return null;let i=0;const ts=c.h.time;for(let k=0;k<ts.length;k++)if(Math.abs(ts[k]-t)<Math.abs(ts[i]-t))i=k;return Math.abs(ts[i]-t)<=3600?Math.round(c.h.temperature_2m[i]):null}
 // one place that answers "what is the weather at this airport at this time": {txt,bad,src,wait}
 function wxState(code,ll,when){const t=Math.max(Date.now(),Date.parse(when)||Date.now())/1000,c=tafc[code];
   if(!c){tafLoad(code)}else{if(Date.now()-c.at>30*6e4)tafLoad(code);
     if(c.f){const cov=c.f.filter(f=>f.timeFrom<=t&&t<f.timeTo);const base=cov.filter(f=>!f.fcstChange||/FM|BECMG/.test(f.fcstChange)).sort((a,b)=>b.timeFrom-a.timeFrom)[0];
       if(base){const d=tafDesc(base);const tmp=cov.filter(f=>/TEMPO|PROB/.test(f.fcstChange||'')).map(tafDesc).filter(x=>x.bad)[0];
-        return {txt:d.txt+(tmp?'; at times '+tmp.txt:''),bad:d.bad||!!tmp,src:'NOAA'}}}}
+        // the official forecast has no temperature: that one number is from Open-Meteo, for the nearest hour
+        const T=wxTemp(code,ll,t),bad=d.bad||!!tmp;
+        return {html:`<span style="color:${bad?'#fbbf24':'#dfe7ff'}">${[T!=null?T+'\u00b0F':'',up1(d.sky)].filter(Boolean).join(' ')}</span>${d.rest?' \u00b7 '+d.rest:''}${tmp?'; at times '+[tmp.sky,tmp.rest].filter(Boolean).join(' \u00b7 '):''}`,bad,src:'NOAA',om:T!=null}}}}
   const h=wxAt(code,ll,when);return {html:h,bad:/#fbbf24/.test(h),src:(c&&(c.err||c.f===null||c.f))?'Open-Meteo':'',wait:!c}}
 const done=e=>e&&e.legs&&e.legs.length&&e.legs.every(l=>l.cancelled||(l.in_a&&Date.now()-Date.parse(l.in_a)>30*6e4));   // 30 min after arrival a flight is finished: no more lookups, so no more units
 async function fetchFlight(x,force,manual){const k=x.c+x.n+'_'+x.date,prev=fdata.flights[k];
@@ -903,14 +909,14 @@ function conTile(f,CM,prevDone){const out=CM[f.k],inn=CM['<'+f.k],c=prevDone&&in
   if(c===inn&&prevDone){const m=f.mto;return {...t,sev:0,c:m<20?CL.A:CL.G,v:m<0?'Due now':mins(m),dt:(m<0?f.nm+' is due to leave':mins(m)+' until '+f.nm+' leaves'),dd:(ta&&tb?(String(ta)===String(tb)?`You are in the same terminal, ${TV(ta)}.`:terms):'Leaves '+tm(f.dep,f.l.from)+'.')+postT(f,T7)}}
   const sig=mineA&&f.ahead!=null;
   return {...t,v:cur<0?'Missed':mins(cur),dt:cur<0?'You would miss '+nmOf(b)+' by '+mins(-cur):mins(cur)+' to connect at '+c.at,dd:`${nmOf(a)} lands ${tm(ld,c.at)} ${la.in_a?'':EST}${tg(la,'d')?', '+tg(la,'d'):''}<br>${nmOf(b)} leaves ${tm(depT(lb),c.at)}${tg(lb,'o')?', '+tg(lb,'o'):''}<br>${terms?terms+'<br>':''}${cur===c.orig?'As booked.':'It was '+mins(c.orig)+' as booked.'}`+trust('est',sig?'plane signal, airline feed':'from both flights',f.fat,T7),why:s===3?(cur<0?'missed connection at '+c.at:'only '+cur+' min to connect at '+c.at):s?'shorter connection':'',whyL:s&&s<3?(c.orig-cur>0?'Connection is '+mins(c.orig-cur)+' shorter than booked':'Only '+mins(cur)+' to connect at '+c.at):''}}
-const wxWord=t=>/thunder|storm/i.test(t)?'Storms':/freez|ice/i.test(t)?'Ice':/snow|sleet|pellet/i.test(t)?'Snow':/fog|mist/i.test(t)?'Fog':/rain|shower|drizzle/i.test(t)?'Rain':/gust/i.test(t)?'Windy':'Low clouds';
+const wxWord=t=>/thunder|storm/i.test(t)?'Storms':/freez|ice/i.test(t)?'Ice':/snow|sleet|pellet/i.test(t)?'Snow':/fog|mist/i.test(t)?'Fog':/rain|shower|drizzle/i.test(t)?'Rain':/clouds at \d{1,3} ft/.test(t)?'Low clouds':/gust/i.test(t)?'Windy':/mi visibility/.test(t)?'Low visibility':'Low clouds';
 const wxAge=c=>{const a=tafc[c],b=wxc[c];return (a&&a.f&&a.at)||(b&&!b.err&&b.at)||0};
 // Two kinds of line, never mixed: Actual (the airport's own report, while you are within 3 hours of being there) and Forecast (the hour you leave or land).
 function wxTile(f){const l=f.l,air=f.S==='air'||f.S==='out'||f.S==='divert',a=T0(l.out_e||l.out_s),b=f.eta,L=[],now=Date.now();if(!air&&l.from)L.push([l.from,l.fll,a]);if(l.to)L.push([l.to,l.tll,b]);
   const N=L.filter(([,,t])=>t&&Math.abs(t-now)<3*36e5).map(([c,ll])=>({c,s:obNow(c,ll)})).filter(r=>r.s),has=c=>N.some(r=>r.c===c);
   // the hourly forecast is for the full hour nearest to your time, so that hour is the one named
   const hr=(t,c,s)=>{t=Math.max(t||0,now);return atm(new Date(s.src==='NOAA'?t:Math.ceil(t/36e5-.5)*36e5),c)},R=L.filter(([c,,t])=>!(t<=now&&has(c))).map(([c,ll,t])=>({c,t,s:wxState(c,ll,new Date(t).toISOString())})),no=r=>r.s.wait||/^(loading|not available)/.test(r.s.html||''),bad=R.filter(r=>r.s.bad&&!r.s.wait),nb=N.filter(r=>r.s.bad),plain=r=>r.s.html!=null?r.s.html:esc(r.s.txt);
-  const F=R.filter(r=>!no(r)),na=!N.length&&!F.length,wait=na&&R.some(r=>r.s.wait||/^loading/.test(r.s.html||'')),at=Math.min(...F.map(r=>((r.s.src==='NOAA'?tafc:wxc)[r.c]||{}).at||0).filter(Boolean)),src=[...new Set(F.map(r=>r.s.src==='NOAA'?'NOAA':'Open-Meteo'))].join(' and ');
+  const F=R.filter(r=>!no(r)),na=!N.length&&!F.length,wait=na&&R.some(r=>r.s.wait||/^loading/.test(r.s.html||'')),at=Math.min(...F.flatMap(r=>[r.s.src==='NOAA'?tafc:0,r.s.src!=='NOAA'||r.s.om?wxc:0].map(o=>o&&(o[r.c]||{}).at||0)).filter(Boolean)),src=[F.some(r=>r.s.src==='NOAA')?'NOAA':'',F.some(r=>r.s.src!=='NOAA'||r.s.om)?'Open-Meteo':''].filter(Boolean).join(' and ');
   const fw=bad.length?wxWord((bad[0].s.txt||bad[0].s.html||'').replace(/<[^>]+>/g,'')):'',any=nb.length||bad.length,word=nb.length?nb[0].s.word:fw,cs=l=>l.map(r=>r.c).join(' and '),codes=[...new Set([...N,...F].map(r=>r.c))].join(' and ');
   const dd=(N.length?N.map(r=>`${r.c} now: ${r.s.html}`).join('<br>')+trust('act','airport report',Math.min(...N.map(r=>r.s.t)),T7):'')+(R.length?`<div${N.length?' style="margin-top:10px"':''}>`+R.map(r=>`${r.c} ${hr(r.t,r.c,r.s)}: ${plain(r)}`).join('<br>')+(F.length?trust('fc',src,isFinite(at)?at:0,T7):'')+'</div>':'');
   return {id:'wx',i:'cloud-sun',l:'Weather',sev:any?1:0,c:na?CL.N:any?CL.A:CL.G,v:na?(wait?'Checking':'Unknown'):any?word:'Fine',dt:na?(wait?'Checking the forecast':'Forecast not available'):nb.length?word+' now at '+cs(nb):bad.length?word+' at '+cs(bad):'Weather is fine at '+codes,dd,why:nb.length?word.toLowerCase()+' now at '+nb[0].c:bad.length?word.toLowerCase()+' at '+bad[0].c:'',whyL:nb.length?word+' now at '+cs(nb):bad.length?'Poor weather forecast at '+cs(bad):''}}
@@ -1163,7 +1169,7 @@ function render(){const T=tripAp(),mineL=myAps(),S=mineL.map(c=>({c,s:apSt(c)}))
     const more=items.filter(i=>i.code===q.c&&KIND[i.kind]).map(i=>KIND[i.kind].t+(i.d?': '+esc(i.d):'')),lines=[more.length?more.join('<br>'):q.s.sev?q.s.t:'',R.join(' ')+(q.c===mine?(R.length?' Also your':'Your')+' airport.':''),...wx].filter(Boolean);
     return rowB('ap'+q.c,MK[q.s.c],q.s.c,`${q.c} <span style="font-weight:500;font-size:14px;color:${CL.M}">${NAMES[q.c]||CITY[q.c]||''}</span>`,'',col(q.s.v,q.s.c),`<div style="display:flex;align-items:flex-start;gap:8px"><div style="flex:1">${lines.join('<br>')||q.s.t}</div>${starB(q.c)}</div>`)};
   const WA=wxAheadList(),mineO=outlook.slice().sort((a,b)=>(mineL.some(c=>b.codes.includes(c))?1:0)-(mineL.some(c=>a.codes.includes(c))?1:0)).slice(0,10),cs=l=>{const u=[...new Set(l)];return u.slice(0,3).join(', ')+(u.length>3?' +'+(u.length-3):'')};
-  const brew=card([WA.length?rowB('wxa','cloud-lightning',WA.some(r=>r.sev>1)?CL.A:CL.A,'Weather, next 72 hours','',cs(WA.map(r=>r.c)),()=>WA.map(r=>`${W8(r.c)} ${esc(r.what)}. ${esc(r.when)}. ${r.sev>1?col('Likely delays',CL.A):'Possible'}${r.ok?', also in the airport\u2019s official forecast':', one forecast model only'}.`).join('<br>')+trust('fc','Open-Meteo',Math.min(...WA.map(r=>wxAge(r.c)).filter(Boolean)),T7)):'',
+  const brew=card([WA.length?rowB('wxa','cloud-lightning',WA.some(r=>r.sev>1)?CL.A:CL.A,'Weather, next 72 hours','',cs(WA.map(r=>r.c)),()=>WA.map(r=>`${W8(r.c)} ${esc(r.what)}. ${esc(r.when)}. ${r.sev>1?col('Likely delays',CL.A):'Possible'}${r.ok?', also in the airport\u2019s official forecast':', one forecast model only'}.`).join('<br>')+trust('fc',WA.some(r=>r.ok)?'NOAA and Open-Meteo':'Open-Meteo',Math.min(...WA.map(r=>wxAge(r.c)).filter(Boolean)),T7)):'',
     mineO.length?rowB('out','calendar-clock',CL.A,'FAA outlook, later today','',cs(mineO.flatMap(o=>o.codes)),()=>mineO.map(o=>`${W8(o.codes.join(', '))} ${esc(o.what)}, ${esc(whenAt(o,o.codes[0]))}. ${o.lik?up1(o.lik)+'.':''}`).join('<br>')+trust('est','FAA plan',outAt,T7)):'']);
   const vis=items.filter(i=>!hidden.includes(i.code)&&!mineL.includes(i.code)).sort((x,y)=>x.code.localeCompare(y.code)),kd=ks=>vis.filter(i=>ks.includes(i.kind)),n=l=>new Set(l.map(i=>i.code)).size,det=(l,t0)=>l.length?l.slice(0,30).map(i=>`<div style="display:flex;align-items:center;gap:6px"><span style="flex:1">${W8(i.code)} ${esc(NAMES[i.code]||CITY[i.code]||'')}${NAMES[i.code]||CITY[i.code]?'. ':''}${t0?KIND[i.kind].t+': ':''}${esc(i.d)}</span>${starB(i.code)}</div>`).join('')+'<div style="margin-top:4px">Star an airport to keep it with yours.</div>':'None right now.';
   const gs=kd(['stop']),gd=kd(['gdp','delay']),dc=kd(['deice']),cl=kd(['closure']),el=[['gs','octagon-pause',CL.R,gs,'Ground stop','Ground stop'],['gd','hourglass',CL.A,gd,'Delays','Ground delays, arrival and departure delays',1],['di','snowflake',CL.B,dc,'De-icing','De-icing'],...(cl.length?[['cl','octagon-x',CL.R,cl,'Closed','Closed airports']]:[])].map(([id,i,c,l,t,dt,k])=>({id,i,c:l.length?c:CL.G,v:l.length?String(n(l)):'None',l:t,dt,dd:det(l,k)+trust(faaOld()?'old':'ok','FAA',faaAt,T7)}));

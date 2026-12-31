@@ -28,3 +28,26 @@ export async function obs(st, ap, icao, now, get) {
     } finally { delete BUSY[ap]; }
   })();
 }
+// The official airport forecast (TAF) for the phones, same source: it sends no permission for web pages to read it, so they ask here.
+// It is written every few hours: one look per airport every 30 minutes at most, shared, never more than TAF_CAP a day. [] = this airport has none.
+const TAF = "https://aviationweather.gov/api/data/taf?format=json&ids=", TAF_CAP = 400, TBUSY = {};
+export function parseTaf(j, icao) {
+  const m = (Array.isArray(j) ? j : []).find((x) => x && x.icaoId === icao); if (!m || !Array.isArray(m.fcsts)) return { f: [] };
+  return { lat: num(m.lat), lon: num(m.lon), f: m.fcsts.filter((q) => num(q.timeFrom) && num(q.timeTo)).map((q) => ({ timeFrom: q.timeFrom, timeTo: q.timeTo, fcstChange: q.fcstChange || null, wspd: num(q.wspd), wgst: num(q.wgst), visib: q.visib == null || q.visib === "" ? null : q.visib, vertVis: num(q.vertVis), wxString: q.wxString || null, clouds: (q.clouds || []).map((c) => ({ cover: String(c.cover || ""), base: num(c.base) })) })) };
+}
+export async function taf(st, ap, icao, now, get) {
+  const k = "tf:" + ap, c = (await st.get(k)) || {};
+  if (c.at && now - c.at < (c.bad ? BAD_MS : 30 * 60000)) return c.v || null;
+  return TBUSY[ap] ||= (async () => {
+    try {
+      const day = new Date(now).toISOString().slice(0, 10), n = (await st.get("tfn")) || {}, used = n.day === day ? n.n : 0, old = c.v && now - c.v.at < 3 * 36e5 ? c.v : null;
+      if (used >= TAF_CAP) return old;
+      if (n.day !== day) for (const [q, o] of await st.list({ prefix: "tf:" })) if (now - o.at > 864e5) await st.delete(q);
+      await st.put("tfn", { day, n: used + 1 });
+      let v = null, code = 0;
+      try { const r = await get(TAF + icao, { headers: { "User-Agent": "travel-status-relay", Accept: "application/json" } }); code = r.status; if (r.ok) v = { at: now, ...parseTaf(r.status === 204 ? [] : JSON.parse((await r.text()) || "[]"), icao) }; } catch (e) {}
+      const o = v ? { at: now, v } : { at: now, bad: 1, v: old };
+      await st.put(k, o); await st.put("tfl", { at: now, ap, ok: !!v, status: code, parts: v ? v.f.length : null, today: used + 1 }); return o.v;
+    } finally { delete TBUSY[ap]; }
+  })();
+}
