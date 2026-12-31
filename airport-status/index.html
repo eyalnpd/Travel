@@ -139,7 +139,7 @@ button:focus-visible,a:focus-visible{outline:2px solid #60a5fa;outline-offset:2p
 <div id="hello" hidden style="position:fixed;inset:0;background:#0b1220;z-index:50;overflow-y:auto"></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v3.03.0 · Dec 31, 2026';
+const VERSION='beta v3.03.1 · Dec 31, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -601,7 +601,7 @@ async function inbSig(l,g){const O=APLL[l.from]||l.fll;if(!g||!O)return false;co
       g.reg=String(a.r).toUpperCase();reg=g.reg.replace(/[^A-Za-z0-9]/g,'');acc[reg]={at:now,a}}catch(e){return false}}
   const c=acc[reg];if(!c||now-c.at>2*6e4)acLoad(reg,g.hex);if(!c||!c.a||c.a.lat==null||now-c.at>4*6e4)return false;
   const a=c.a,gnd=a.alt_baro==='ground',d=miles([a.lat,a.lon],O),up=!!(g.out_a||g.sigAir);
-  if(!gnd){if(!up&&out&&now>out-30*6e4)g.sigAir=true;if(!(g.out_a||g.sigAir))return false;g.sigAirAt=now;if(a.gs>120)g.in_e=new Date(now+(d/(a.gs*1.15)*60+6)*6e4).toISOString();return true}
+  if(!gnd){if(!up&&out&&now>out-30*6e4)g.sigAir=true;if(!(g.out_a||g.sigAir))return false;g.sigAirAt=now;if(+a.gs>=250&&(a.baro_rate==null?+a.alt_baro>=28000:+a.alt_baro>=18000&&Math.abs(a.baro_rate)<=600))g.in_e=new Date(now+(d/(a.gs*1.15)*60+6)*6e4).toISOString();return true}
   if(up&&d<6){if(g.sigAirAt&&now-g.sigAirAt<6*6e4){g.in_a=new Date(now).toISOString();return true}g.liveAt=null;return false}
   if(d<6&&out&&now>out+30*6e4){g.in_a=new Date(now).toISOString();return true}
   return !up&&!!F&&miles([a.lat,a.lon],F)<6}
@@ -827,9 +827,13 @@ function facts(q){const x=q.x,l=q.L&&q.L[0],k=fkey(x),e=fdata.flights[k],f={q,x,
   const landed=!!(l.in_a||ev.land||fa.on_a||fa.in_a),ia=T0(l.in_a);
   f.S=l.cancelled||fa.cancelled?'cancel':l.diverted||ev.div||fa.diverted?'divert':landed?(f.AS.gate||f.AS.gateEst||(ia&&f.now>ia+30*6e4)?'done':'landed'):isUp(l,x)?'air':l.out_a||ev.push||fa.out_a?'out':noUpd(l)?'noupd':'pre';
   f.pushT=ev.push||T0(fa.out_a)||T0(l.out_a);f.offT=ev.off||T0(fa.off_a)||T0(l.off_a);
+  if((ev.push||fa.out_a)&&f.sch)f.dm=Math.round((f.pushT-f.sch)/6e4)||0;   // late or early is counted from leaving the gate, never from the takeoff
   // landing time: from the plane's position when it is heard right now, otherwise the posted one
   f.eta=T0(l.in_e||l.in_s);f.posted=f.eta;const ll=APLL[l.to];
-  if(f.S==='air'&&f.fresh&&!p.g&&ll){f.togo=miDist(p.lat,p.lon,ll[0],ll[1]);if(p.gs>120){f.tta=f.togo/(p.gs*1.15)*60+6;f.pe=f.now+f.tta*6e4;if(Math.abs(f.pe-f.posted)>=3*6e4){f.eta=f.pe;f.ahead=Math.round((f.posted-f.pe)/6e4)}}}
+  if(f.S==='air'&&f.fresh&&!p.g&&ll){f.togo=miDist(p.lat,p.lon,ll[0],ll[1]);}
+  // the relay makes an estimate only while the plane is high and level (a climb or an approach says nothing about the rest of the way). A difference
+  // from the posted time is shown from 3 minutes, and from a tenth of the time left when the estimate was made
+  {const E=v&&v.est;if(f.S==='air'&&E&&E.e>f.now&&f.now-E.at<30*6e4&&Math.abs(E.e-f.posted)>=Math.max(3*6e4,(E.e-E.at)/10)){f.eta=E.e;f.peAt=E.at;f.ahead=Math.round((f.posted-E.e)/6e4)}}
   // the plane that will fly it
   if(['pre','noupd'].includes(f.S)){f.HV=(()=>{try{return hopsView(l)}catch(e){return null}})();f.g=l.regSig?null:((l.chain&&l.chain[0])||l.guess)||null;const g=f.g;f.gsure=!!(g&&(g.sure||g.typed||(l.chain&&l.chain[0]===g)));
     const inLand=ev.in_land||T0(g&&g.in_a)||0;f.inLand=inLand;f.inDue=f.HV?f.HV.due:g?inLand||T0(inE(g)||g.in_s):0;f.turn=f.inDue?Math.round((f.dep-f.inDue)/6e4):null;
@@ -847,7 +851,8 @@ const isDay=x=>x.date===ymd(0)?'':dn(x.date,1);
 // ==== the icons under the main card. Each returns {id,i,c,v,l,dt,dd,sev,why,whyL}: sev 1 = keep an eye, 3 = at risk
 function inbTile(f){const l=f.l,k=f.k,ev=f.ev,g=f.g,reg=l.regSig||l.reg||(g&&g.reg),craft=[reg&&'Tail '+esc(reg),l.type||(g&&g.type)].filter(Boolean).join(', '),t={id:'inb',i:'plane',l:'Your plane',c:CL.G,sev:0};
   if(f.S==='air'||f.S==='out'){const p=f.p,sig=trust('ok','plane signal',p&&p.t,T7);
-    if(f.fresh&&!p.g)return {...t,l:'Altitude',v:(Math.round((p.alt||0)/100)*100).toLocaleString('en-US')+' ft',dt:esc(l.reg||l.regSig||f.nm)+' is in the air',dd:`Speed ${Math.round(p.gs*1.15)} mph${f.togo!=null?' \u00b7 '+Math.round(f.togo)+' mi to go':''}<br>${esc(l.type||'')}${sig}`};
+    const mv=f.fresh&&f.now-p.t>=2*6e4&&(p.vr==null?p.alt<18000:Math.abs(p.vr)>600);   // climbing or descending: a height from 2 minutes ago is not its height now
+    if(f.fresh&&!p.g)return {...t,...(mv?{v:'In the air'}:{l:'Altitude',v:(Math.round((p.alt||0)/100)*100).toLocaleString('en-US')+' ft'}),dt:esc(l.reg||l.regSig||f.nm)+' is in the air',dd:`Speed ${Math.round(p.gs*1.15)} mph${f.togo!=null?' \u00b7 '+Math.round(f.togo)+' mi to go':''}<br>${esc(l.type||'')}${sig}`};
     if(f.fresh&&f.S==='out')return {...t,v:p.gs>1?'Taxiing':'Stopped',dt:esc(l.reg||f.nm)+' is on the ground at '+l.from,dd:(p.gs>1?'Moving at '+Math.round(p.gs*1.15)+' mph':'Not moving right now')+'<br>'+esc(l.type||'')+sig};
     const nw=l.reg?acLine(l.reg,{from:l.to,fll:l.tll},l.hex):'';return {...t,c:CL.N,v:'No signal',dt:'This plane is not heard right now',dd:[nw&&!/not on trackers|checking/.test(nw)?nw:'Times come from the airline feed until it is heard again.',craft].filter(Boolean).join('<br>')}}
   const sevC=n=>n<5?3:n<25?2:0,cOf=s=>s>=2?CL.R:s?CL.A:CL.G,sw=swapLine(l,g?sp2(g.ident)+' from '+(g.from||'?'):reg?'tail '+reg:'');
@@ -959,9 +964,9 @@ function heroT(f,prev){const l=f.l,nm=f.nm,to=nm+' to '+f.city,S=f.S,edge='#3446
   if(S==='cancel')return hero('plane-takeoff',to,'Cancelled','Was '+tm(l.out_s,l.from)+(isDay(f.x)?', '+isDay(f.x):''),l.cancelled?postT(f):trust('one','2nd source',l.faRecAt),prob(f),CL.R,CL.R);
   if(S==='divert'){const v=f.ev.div,dc=v&&nearAp(v.lat,v.lon),pl=APLL[l.to],mi=v&&pl?Math.round(miDist(v.lat,v.lon,pl[0],pl[1])):0;
     return v?hero('plane-landing','Landed at '+(dc?cityOf(dc):'another airport'),`${dc||'Diverted'} <span style="font-size:20px">${tm(v.t,dc||l.to)}</span>`,`Planned for ${l.to}${mi?', '+mi+' miles away':''}. No reason given by any feed.`,trust('ok','plane signal',(f.p&&f.p.t)||v.t),prob(f),CL.R,CL.R):hero('plane',to,'Diverted',`Not going to ${l.to} as planned. No new airport reported yet.`,src,prob(f),CL.R,CL.R)}
-  if(S==='air'){const due=!f.fresh&&f.now>f.eta+6e4,tot=APLL[l.from]&&APLL[l.to]?miDist(...APLL[l.from],...APLL[l.to]):0,pc=f.togo!=null&&tot?1-f.togo/tot:(f.now-(f.offT||f.pushT))/Math.max(1,f.eta-(f.offT||f.pushT)),left=Math.round((f.eta-f.now)/6e4);
+  if(S==='air'){const due=f.now>f.eta+6e4,tot=APLL[l.from]&&APLL[l.to]?miDist(...APLL[l.from],...APLL[l.to]):0,pc=f.togo!=null&&tot?1-f.togo/tot:(f.now-(f.offT||f.pushT))/Math.max(1,f.eta-(f.offT||f.pushT)),left=Math.round((f.eta-f.now)/6e4);
     const bar=`<div style="height:6px;border-radius:99px;background:#26335a;margin-top:9px;overflow:hidden"><div style="width:${Math.round(Math.max(2,Math.min(98,pc*100)))}%;height:100%;background:${CL.B};border-radius:99px"></div></div>`;
-    return due?hero('plane',nm+' in the air, lands','Any minute',`Was due ${tm(f.eta,l.to)} ${EST}. Not landed yet.`,src,bar,CL.A,edge):hero('plane',nm+(OLD?' in the air, last known':' in the air, lands'),big2(tm(f.eta,l.to),'est.',CL.A),(OLD?'':mins(Math.max(1,left))+' to go'),f.ahead!=null||f.tta!=null?trust('est','plane signal',f.p.t):postT(f),OLD?'':bar+(f.ahead?zap(`${mins(Math.abs(f.ahead))} ${f.ahead>0?'ahead of':'behind'} the posted ${tm(f.posted,l.to)}`,'Worked out from where the plane is now.'):''),'#eef2ff',edge)}
+    return due?hero('plane',nm+' in the air, lands','Any minute',`Was due ${tm(f.eta,l.to)} ${EST} Not landed yet.`,src,bar,CL.A,edge):hero('plane',nm+(OLD?' in the air, last known':' in the air, lands'),big2(tm(f.eta,l.to),'est.',CL.A),(OLD?'':mins(Math.max(1,left))+' to go'),f.ahead!=null?trust('est','plane signal',f.peAt):postT(f),OLD?'':bar+(f.ahead&&f.now-f.peAt<8*6e4?zap(`${mins(Math.abs(f.ahead))} ${f.ahead>0?'ahead of':'behind'} the posted ${tm(f.posted,l.to)}`,'Worked out from where the plane is now.'):''),'#eef2ff',edge)}
   if(S==='out'){const e=T0(l.fa&&l.fa.off_e),oe=e>f.now?e:0;return hero('plane-takeoff',nm+' left the gate',big2(tm(f.pushT,l.from),dl(f.dm)),(oe?'Takeoff expected '+tm(oe,l.from)+' '+EST:'Takeoff not confirmed yet')+' \u00b7 lands '+tm(f.eta,l.to)+' '+EST,f.ev.push?trust('ok','plane signal',(f.p&&f.p.t)||f.ev.push):src,'','#eef2ff',edge)}
   if(S==='landed'||S==='done'){const g=f.AS.gate,ge=f.AS.gateEst,at=g?`At the gate <b style="color:${CL.G}">${tm(g,l.to)}</b>`:ge?`At the gate ${tm(ge,l.to)} ${EST}`:S==='landed'?'Taxiing to '+(l.gate_d?'the gate':'its gate'):'',rest=[at,tg(l,'d')].filter(Boolean).join(' \u00b7 ');
     return l.belt?hero('luggage','Bags from '+nm,'Belt '+esc(String(l.belt)),rest,trust('one',l.gFa_belt?'2nd source':'airline feed',l.gFa_belt?l.faRecAt:f.fat)):hero('plane-landing',nm+' landed in '+f.city,f.landT?tm(f.landT,l.to):'Landed',rest+(rest?'<br>':'')+'Baggage belt not posted',f.ev.land?trust('ok','plane signal',f.ev.land):src)}
