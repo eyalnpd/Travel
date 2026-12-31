@@ -137,7 +137,7 @@ button:focus-visible,a:focus-visible{outline:2px solid #60a5fa;outline-offset:2p
 <div id="hello" hidden style="position:fixed;inset:0;background:#0b1220;z-index:50;overflow-y:auto"></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v3.02.0 · Dec 31, 2026';
+const VERSION='beta v3.02.1 · Dec 31, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -747,9 +747,9 @@ async function faRun(){const m=/^\s*([A-Za-z0-9]{2})\s*(\d{1,4})\s*$/.exec(faT.n
   const date=ymd(faT.day),e=fdata.flights[m[1].toUpperCase()+m[2]+'_'+date],l=e&&e.legs&&e.legs[0];faT.busy=true;faT.msg='';peopleUi();
   try{faT.res=await rcall('/admin/fa?ident='+a[2]+m[2]+'&date='+date+(l&&l.from?'&o='+l.from:''))}catch(er){faT.res=null;faT.msg=emsg(er)}faT.busy=false;peopleUi()}
 async function loadPeople(){if(!ocode)return;try{const j=await rcall('/admin/people');ppl=j.people;TRK.n=j.tracked;ptot=j.total||null;pfa=j.fa||null;psig=j.sig||null;pmsg=''}catch(e){pmsg=emsg(e);if(/\|code$/.test(e.message)){ocode='';lss('ocode','');keyUi()}}peopleUi()}
-async function verCheck(){try{const r=await fetch('sw.js?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const m=/apt-(v[\d.]+)/.exec(await r.text());const cur=(VERSION.match(/v[\d.]+/)||[''])[0];const vn=v=>String(v).replace(/^v/,'').split('.').map(Number),newer=(a,b)=>{const x=vn(a),y=vn(b);for(let i=0;i<3;i++){if((x[i]||0)!==(y[i]||0))return (x[i]||0)>(y[i]||0)}return false};
+async function verCheck(back){try{const r=await fetch('sw.js?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const m=/apt-(v[\d.]+)/.exec(await r.text());const cur=(VERSION.match(/v[\d.]+/)||[''])[0];const vn=v=>String(v).replace(/^v/,'').split('.').map(Number),newer=(a,b)=>{const x=vn(a),y=vn(b);for(let i=0;i<3;i++){if((x[i]||0)!==(y[i]||0))return (x[i]||0)>(y[i]||0)}return false};
   // only ever offer a HIGHER version: right after a release the host can still hand out the previous file for a few minutes
-  if(m&&newer(m[1],cur)){$('upd').hidden=false;$('upd').style.display='block';$('upd').textContent='Tap for new version'}}catch(e){}}
+  if(m&&newer(m[1],cur)){$('upd').hidden=false;$('upd').style.display='block';if(!$('upd').dataset.busy)$('upd').textContent='Tap for new version';if(back===true&&updQuiet())updGo(m[1])}}catch(e){}}
 document.addEventListener('click',e=>{if(e.target.id==='gotr'){e.preventDefault();document.querySelector('.seg [data-v=tr]').click()}if(e.target.closest('#kgo')){e.preventDefault();if(FOL)return;document.querySelector('.seg [data-v=set]').click()}});
 let trip=FOL?null:ld('trip',null);
 const lastLeg=()=>{const o=ordered();return o.length?o[o.length-1]:null};
@@ -1384,14 +1384,22 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden){syncPull(
 if(ocode){peopleUi();loadPeople()}
 // Update without ever leaving the app with nothing to show: fetch the new page FIRST (10 s limit). Only when it has arrived
 // whole is it stored and the app reloaded. On a weak connection the app simply stays as it is and says so.
-$('upd').onclick=async()=>{const b=$('upd');if(b.dataset.busy)return;b.dataset.busy='1';b.textContent='Updating\u2026';
-  const fail=()=>{b.dataset.busy='';b.textContent='No connection \u00b7 tap to try again'};
+// Coming back to the open app updates by itself (want = the version on offer), but only on a screen with nothing to lose and only
+// if nothing was touched since coming back. Otherwise, or on a weak signal, the button simply stays.
+let backAt=0,touchAt=0;['pointerdown','touchstart','keydown','input','wheel'].forEach(t=>document.addEventListener(t,e=>{touchAt=Date.now();if(t==='input'&&e.target.dataset)e.target.dataset.typed='1'},{capture:true,passive:true}));
+const updQuiet=()=>!document.hidden&&touchAt<backAt&&['tr','air','w','bk'].includes(VIEW)&&$('welcome').hidden&&!/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement||{}).tagName||'')&&![...document.querySelectorAll('[data-typed]')].some(i=>i.value);
+$('upd').onclick=()=>updGo();
+async function updGo(want){const b=$('upd');if(b.dataset.busy)return;b.dataset.busy='1';b.textContent='Updating\u2026';
+  const fail=()=>{b.dataset.busy='';b.textContent=want?'Tap for new version':'No connection \u00b7 tap to try again'};
   try{const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),10000);const r=await fetch(location.pathname+'?u='+Date.now(),{cache:'no-store',signal:ctl.signal});const txt=await r.text();clearTimeout(t);
     if(!r.ok||txt.indexOf('const VERSION=')<0||txt.indexOf('</html>')<0)return fail();
+    if(want&&txt.indexOf("const VERSION='beta "+want+' ')<0)return fail();
     try{const g=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(g)await Promise.race([g.update(),new Promise(z=>setTimeout(z,3000))])}catch(e){}
     try{if(window.caches){const H={headers:{'content-type':'text/html; charset=utf-8'}};for(const k of await caches.keys()){const c=await caches.open(k);await c.put('./index.html',new Response(txt,H));await c.put('./',new Response(txt,H))}}}catch(e){}
-    location.replace(location.pathname+location.search)}catch(e){fail()}};
-verCheck();document.addEventListener('visibilitychange',()=>{if(!document.hidden)verCheck()});window.addEventListener('focus',verCheck);setTimeout(pushKeys,5000);setInterval(verCheck,60000);setInterval(offUi,30000);addEventListener('online',offUi);addEventListener('offline',offUi);
+    if(want){if(!updQuiet())return fail();try{sessionStorage.setItem('updv',VIEW)}catch(e){}}
+    location.replace(location.pathname+location.search)}catch(e){fail()}}
+try{const v=sessionStorage.getItem('updv');sessionStorage.removeItem('updv');if(v&&v!=='tr'&&['air','w','bk'].includes(v))go(v)}catch(e){}
+verCheck();document.addEventListener('visibilitychange',()=>{if(!document.hidden){backAt=Date.now();verCheck(true)}});window.addEventListener('focus',()=>verCheck());setTimeout(pushKeys,5000);setInterval(verCheck,60000);setInterval(offUi,30000);addEventListener('online',offUi);addEventListener('offline',offUi);
 if(!FOL)loadFlights(true);
 if(!uname&&!FOL&&!HS&&!(uid&&!ocode)){$('welcome').hidden=false;$('welcome').style.display='flex'}
 $('ktest').onclick=()=>{if(pkey())testKey();else $('kst').textContent='No key saved yet.'};
