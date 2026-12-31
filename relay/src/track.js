@@ -52,7 +52,7 @@ export function take(r, src, now, x) {
 }
 // the airline feed. It does not tell reaching the gate apart from landing, so "Arrived" counts as landed only.
 export function fromMain(y) {
-  const D = y.departure || {}, R = y.arrival || {}, S = String(y.status || "").replace(/ /g, ""), up = ["EnRoute", "Approaching", "Arrived"].includes(S), gone = up || S === "Departed" || S === "Diverted";
+  const D = y.departure || {}, R = y.arrival || {}, S = String(y.status || "").replace(/ /g, ""), tk = utc(D.runwayTime) && utc(D.runwayTime) <= Date.now() && Math.abs(utc(D.runwayTime) - utc(D.revisedTime)) <= 2 * M, up = tk || ["EnRoute", "Approaching", "Arrived"].includes(S), gone = up || S === "Departed" || S === "Diverted";
   return { ...(gone || /^Cancel/.test(S) ? {} : { dep: utc(D.revisedTime) || utc(D.scheduledTime) }), gate: clean(D.gate), gateD: clean(R.gate), belt: clean(R.baggageBelt), sD: utc(D.scheduledTime), sA: utc(R.scheduledTime), eA: utc(R.revisedTime) || utc(R.scheduledTime), oO: off(D.scheduledTime), oD: off(R.scheduledTime),
     ...(gone ? { out: { h: 0 } } : {}), ...(up ? { off: { h: utc(D.runwayTime) } } : {}), ...(S === "Arrived" ? { on: { h: utc(R.runwayTime) } } : {}), ...(/^Cancel/.test(S) ? { cx: {} } : {}), ...(S === "Diverted" ? { dv: {} } : {}) };
 }

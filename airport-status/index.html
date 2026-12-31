@@ -141,7 +141,7 @@ button:focus-visible,a:focus-visible{outline:2px solid #60a5fa;outline-offset:2p
 <div id="hello" hidden style="position:fixed;inset:0;background:#0b1220;z-index:50;overflow-y:auto"></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v3.04.9 · Dec 31, 2026';
+const VERSION='beta v3.05.0 · Dec 31, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -852,6 +852,8 @@ function facts(q){const x=q.x,l=q.L&&q.L[0],k=fkey(x),e=fdata.flights[k],f={q,x,
   const landed=!!(l.in_a||ev.land||fa.on_a||fa.in_a),ia=T0(l.in_a);
   f.S=l.cancelled||fa.cancelled?'cancel':l.diverted||ev.div||fa.diverted?'divert':landed?(f.AS.gate||f.AS.gateEst||(ia&&f.now>ia+30*6e4)?'done':'landed'):isUp(l,x)?'air':l.out_a||ev.push||fa.out_a?'out':noUpd(l)?'noupd':'pre';
   f.pushT=ev.push||T0(fa.out_a)||T0(l.out_a);f.offT=ev.off||T0(fa.off_a)||T0(l.off_a);
+  // the airline feed puts the takeoff in its departure time: with no other source, when it left the gate is not known
+  f.noOut=!ev.push&&!fa.out_a&&!!l.out_a&&!!l.off_a&&Math.abs(T0(l.out_a)-T0(l.off_a))<=2*6e4;if(f.noOut){f.pushT=0;f.dm=0}
   if((ev.push||fa.out_a)&&f.sch)f.dm=Math.round((f.pushT-f.sch)/6e4)||0;   // late or early is counted from leaving the gate, never from the takeoff
   // landing time: from the plane's position when it is heard right now, otherwise the posted one
   f.eta=T0(l.in_e||l.in_s);f.posted=f.eta;const ll=APLL[l.to];
@@ -975,7 +977,7 @@ function srcRow(f){const l=f.l,A=faAgree(l),p=f.p,ac=(()=>{const g=f.g,r=String(
 // ==== one flight as a row, with its steps inside
 function steps(f){const l=f.l,ev=f.ev,fa=l.fa||{},I=[],gone=!!f.offT||f.S==='air'||!!f.landT,add=(s,t,c,k,e,x)=>I.push([s,t,k?tm(k,c):e?tm(e,c)+' est.':x||'']);
   if(f.S==='cancel')return '';
-  add(f.pushT?'k':'w','Pushed back'.replace(/^Pushed back$/,f.pushT?'Pushed back':'Pushback'),l.from,f.pushT,f.dep);
+  add(f.pushT?'k':'w','Pushed back'.replace(/^Pushed back$/,f.pushT?'Pushed back':'Pushback'),l.from,f.pushT,f.noOut?0:f.dep,'not reported');
   const oe=T0(fa.off_e),offE=(oe>f.now-5*6e4&&oe>(f.pushT||0)?oe:(f.pushT||f.dep)+18*6e4);
   add(f.offT&&!ev.offEst?'k':gone?'w':'w',(gone?'Took off from ':'Takeoff from ')+l.from,l.from,f.offT&&!ev.offEst?f.offT:0,gone?(ev.offEst?f.offT:0):offE,'not reported');
   if(ev.div){const dc=nearAp(ev.div.lat,ev.div.lon);I.push(['k','Landed at '+(dc||'another airport')+', not '+l.to,tm(ev.div.t,dc||l.to)])}
@@ -990,9 +992,9 @@ function flRow(f,cur){const l=f.l,S=f.S,x=f.x;if(!l){const er=f.e&&(f.e.error||(
   const dep=f.pushT||f.dep,dd=isDay(x);let i='plane-takeoff',c=CL.G,r=col('On time',CL.G),sub=`${dd?dd+', ':''}${tm(f.dep,l.from)} \u2192 ${tm(f.eta,l.to)}`;
   if(S==='cancel'){i='octagon-x';c=CL.R;r=col('Cancelled',c);sub='Was '+tm(l.out_s,l.from)+' \u2192 '+tm(l.in_s,l.to)}
   else if(S==='divert'){const v=f.ev.div,dc=v&&nearAp(v.lat,v.lon);i='plane-landing';c=CL.R;r=col('Diverted',c);sub='Left '+tm(dep,l.from)+(v?' \u00b7 landed '+(dc||'elsewhere')+' '+tm(v.t,dc||l.to):'')}
-  else if(S==='air'){i='plane';c=CL.B;r=col('In the air',c);sub=`Left ${tm(dep,l.from)} \u00b7 lands ${tm(f.eta,l.to)} est.`}
+  else if(S==='air'){i='plane';c=CL.B;r=col('In the air',c);sub=`${f.noOut?'Took off '+tm(f.offT,l.from):'Left '+tm(dep,l.from)} \u00b7 lands ${tm(f.eta,l.to)} est.`}
   else if(S==='out'){i='plane-takeoff';c=CL.B;r=col('Left the gate',c);sub=`Left the gate ${tm(dep,l.from)} \u00b7 lands ${tm(f.eta,l.to)} est.`}
-  else if(S==='landed'||S==='done'){i='plane-landing';r=col('Landed'+(f.landT?' '+tm(f.landT,l.to):''),c);sub=`Left ${f.dm>=1||f.dm<=-1?tm(dep,l.from)+', '+lateW(f.dm,'','late'):'on time'} \u00b7 arrived ${lateW(f.lm,'on time','late')}`}
+  else if(S==='landed'||S==='done'){i='plane-landing';r=col('Landed'+(f.landT?' '+tm(f.landT,l.to):''),c);sub=`${f.noOut?'Took off '+tm(f.offT,l.from):'Left '+(f.dm>=1||f.dm<=-1?tm(dep,l.from)+', '+lateW(f.dm,'','late'):'on time')} \u00b7 arrived ${lateW(f.lm,'on time','late')}`}
   else if(S==='noupd'){c=CL.N;r='No update'}
   else if(f.early){c=CL.T;r=col('Likely late',c)}
   else if(f.dm>=1){c=CL.A;r=col('+'+(f.dm>=60?mins(f.dm):f.dm+' min'),c)}
@@ -1058,7 +1060,7 @@ function drawTrip(OR,CM){
   if(OLD)T=T.map(t=>({...t,c:CL.N,dt:t.dt.replace(/, no change$/,'')+', last known'}));
   if(arrived&&relayOn()&&!FOL&&!fw())out.push(safe(()=>repRow(F),'trip report'));
   if(arrived){const all=F.filter(f=>f.l&&['landed','done'].includes(f.S)),w=d=>d>=1?col('+'+(d>=60?mins(d):d+' min'),d>=15?CL.A:'#dfe7ff'):d<=-1?col(mins(-d)+' early',CL.G):col('On time',CL.G);if(UI.op.sum===undefined)UI.op.sum=true;
-    out.push(card([rowB('sum','history',CL.B,'Trip summary','','',()=>`<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px 8px"><span>Flight</span><span>Left</span><span>Landed</span>${all.map(f=>`${W8(f.nm)}<b>${w(f.dm)}</b><b>${w(f.lm)}</b>`).join('')}</div>${relayOn()&&!FOL&&all.some(f=>((HST[f.k]||{}).log||[]).length)?HD('What changed')+all.slice().reverse().map(f=>{const h=HST[f.k];return h&&h.log&&h.log.length?(all.length>1?`<div style="margin-top:4px">${f.nm}</div>`:'')+chgList(f):''}).join('')||'':''}`)]))}
+    out.push(card([rowB('sum','history',CL.B,'Trip summary','','',()=>`<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px 8px"><span>Flight</span><span>Left</span><span>Landed</span>${all.map(f=>`${W8(f.nm)}<b>${(f.noOut?col('not reported',CL.M):w(f.dm))}</b><b>${w(f.lm)}</b>`).join('')}</div>${relayOn()&&!FOL&&all.some(f=>((HST[f.k]||{}).log||[]).length)?HD('What changed')+all.slice().reverse().map(f=>{const h=HST[f.k];return h&&h.log&&h.log.length?(all.length>1?`<div style="margin-top:4px">${f.nm}</div>`:'')+chgList(f):''}).join('')||'':''}`)]))}
   else{out.push(tiles(T));if(S!=='divert'&&S!=='cancel')out.push(safe(()=>histRow(c),'past week'))}
   if(!arrived)out.push(safe(()=>srcRow(c),'sources'));
   const ord=[...F.slice(i+1),...F.slice(0,i).reverse()];if(ord.length)out.push(card(ord.map(f=>safe(()=>flRow(f,false),f.nm))));
