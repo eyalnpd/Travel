@@ -138,7 +138,7 @@ button:focus-visible,a:focus-visible{outline:2px solid #60a5fa;outline-offset:2p
 <div id="hello" hidden style="position:fixed;inset:0;background:#0b1220;z-index:50;overflow-y:auto"></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v3.02.3 · Dec 31, 2026';
+const VERSION='beta v3.02.4 · Dec 31, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -892,10 +892,10 @@ function faaTile(f,all){const l=f.l,cs=(f.S==='air'||f.S==='out'||f.S==='divert'
   return {id:'faa',i:'tower-control',l:'FAA',sev:w.s.sev,c:w.s.c,v:w.s.v,dt:!ok?'No FAA data':w.s.sev?w.k+': '+(w.s.poss?'program possible':w.s.v.toLowerCase()):cs.join(' and ')+': normal',dd:(w.s.t||'')+bd.map(c=>'<br>'+c+': '+apSt(c).t).join('')+(w.s.sev&&nr.length?'<br>'+nr.join(' and ')+': normal.':'')+(ok?trust(faaOld()?'old':'ok','FAA',faaAt,T7):''),why:w.s.nm||'',whyL:w.s.poss?w.k+': a ground stop or delay program is possible':up1(w.s.nm||'')}}
 
 // ==== past week and what changed (from the relay; the week is looked up once a day at most per flight and shared)
-const HST=ld('hst',{}),HSTB={};
-async function histLoad(x,full,early){if(FOL||OLD||!relayOn()||!(ocode||uid)||blocked)return;const k=fkey(x),L=legsOf(x),l=L&&L[0];if(!l||!l.from||!l.to||HSTB[k])return;
+const HST=ld('hst',{}),HSTB={},HSTO={};   // HSTO: asked before the server had the trip
+async function histLoad(x,full,early){if(FOL||OLD||!relayOn()||!(ocode||uid)||blocked)return;const k=fkey(x),L=legsOf(x),l=L&&L[0];if(!l||!l.from||!l.to||HSTB[k])return;const w8=HSTO[k];if(w8&&Date.now()<w8.at)return;
   const c=HST[k]||{},due=full&&c.day!==new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'})?c.fullAt||0:c.triedAt||0,wait=full&&!c.days?10:3;if(!early&&Date.now()-due<wait*6e4)return;
-  HSTB[k]=1;try{const j=await rcall('/hist',{k,o:l.from,d:l.to,...(full?{}:{logOnly:true}),...(early?{early}:{})});const n={...c,triedAt:Date.now(),log:j.log||[]};if(early)n.es={...(c.es||{}),[early.w]:1};if(full)n.fullAt=Date.now();if(j.days){n.days=j.days;n.at=j.at;n.day=j.day}const ch=JSON.stringify([n.days,n.log])!==JSON.stringify([c.days,c.log])||(full&&!c.fullAt);HST[k]=n;const keep=ymd(-2);Object.keys(HST).forEach(q=>{if(q.split('_')[1]<keep)delete HST[q]});sv('hst',HST);if(ch)fl()}
+  HSTB[k]=1;try{const j=await rcall('/hist',{k,o:l.from,d:l.to,...(full?{}:{logOnly:true}),...(early?{early}:{})});if(j.off&&(!w8||w8.n<6)){HSTO[k]={n:(w8?w8.n:0)+1,at:Date.now()+5e3};delete HSTB[k];setTimeout(()=>histLoad(x,full,early),6e3);return}delete HSTO[k];const n={...c,triedAt:Date.now(),log:j.log||[]};if(early)n.es={...(c.es||{}),[early.w]:1};if(full)n.fullAt=Date.now();if(j.days){n.days=j.days;n.at=j.at;n.day=j.day}const ch=JSON.stringify([n.days,n.log])!==JSON.stringify([c.days,c.log])||(full&&!c.fullAt);HST[k]=n;const keep=ymd(-2);Object.keys(HST).forEach(q=>{if(q.split('_')[1]<keep)delete HST[q]});sv('hst',HST);if(ch)fl()}
   catch(e){HST[k]={...c,triedAt:Date.now(),fullAt:Date.now(),...(early?{es:{...(c.es||{}),[early.w]:1}}:{})}}delete HSTB[k]}
 const hOK=d=>d.late!=null&&d.late<=15;
 function histBody(f){const h=HST[f.k]||{},D=h.days||[],n=D.filter(d=>d.late!=null||d.x),on=D.filter(hOK).length;if(!n.length)return h.days?'No flights with a known departure time on this route in the past 7 days.':'The past week has not been looked up yet.';
