@@ -178,6 +178,7 @@ export function rowsOf(r, uid, now) {
   const list = (s, o, want) => want.filter((q) => s[q] || r.sr[q]).sort((a, b) => (s[a] || 9e15) - (s[b] || 9e15)).map((q, i) => [SN[q], s[q] ? hm(s[q], o) : "not reported", s[q] && !i ? "G" : s[q] ? "" : "M"]);
   const who = (s) => Object.keys(s).sort((a, b) => s[a] - s[b])[0], note = (w, a, b, o) => { const n = r.N.find((n) => n.u === uid && n.w === w && n.t >= a - 2 * M && n.t < b); return [["Notice sent", n ? hm(n.t, o) : "none", n ? "" : "M"]]; };
   for (const c of r.R) {
+    if (c.w === "dep" && left && c.t > left && c.b > left && (E.off || E.out.h.fa || c.b <= c.t + 2 * M)) continue;       // told after it had left the gate: the takeoff, not a delay
     const arrival = c.w === "gateD" || c.w === "belt", o = arrival ? oD : oO, nx = r.R.find((q) => q.w === c.w && q.t > c.t), val = c.w === "dep" ? (v) => hm(v, oO) : (v) => v;
     const t = c.w === "dep" ? "Departure " + val(c.a) + " \u2192 " + val(c.b) : c.w === "belt" ? "Belt " + (c.a ? c.a + " \u2192 " + c.b : c.b + " posted") : (c.w === "gateD" ? "Arrival gate at " + f.d + ", " : "Gate ") + (c.a ? c.a + " \u2192 " + c.b : c.b + (c.w === "gateD" ? "" : " posted"));
     const miss = c.w === "gateD" ? parked && c.t > parked : c.w === "gate" ? left && c.t > left : 0, was = c.w === "gateD" ? parked : left;

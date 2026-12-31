@@ -122,7 +122,7 @@ async function logFlight(st, now, path, txt) {
       const gone = ["Departed", "EnRoute", "Approaching", "Arrived", "Diverted"].includes(S), first = !old, was = JSON.stringify(r);
       const add = (w, a, b) => { if (!first) r.L = [...r.L, { t: now, w, a, b }].slice(-LOG_MAX); };
       const dep = utc(D.revisedTime) || utc(D.scheduledTime), txtOf = (v) => String(v || "").replace(/[^A-Za-z0-9 -]/g, "").slice(0, 8);
-      if (!gone && dep) { if (r.dep && Math.abs(dep - r.dep) >= 60000) add("dep", r.dep, dep); r.dep = dep; }
+      if (!gone && dep && !(await leftGate(st, m[1], m[2], m[3], o, d, utc(D.scheduledTime), dep))) { if (r.dep && Math.abs(dep - r.dep) >= 60000) add("dep", r.dep, dep); r.dep = dep; }
       for (const [w, v] of [["gate", D.gate], ["gate_d", R.gate], ["belt", R.baggageBelt]]) { const g = txtOf(v); if (g && g !== r[w]) { add(w, r[w] || "", g); r[w] = g; } }
       if (/^Cancel/.test(S) && !r.x) { add("cancel"); r.x = 1; }
       if (S === "Diverted" && !r.dv) { add("divert"); r.dv = 1; }
@@ -397,11 +397,11 @@ function flightOf(list, f) {
   const D = x.departure, R = x.arrival, S = String(x.status || "").replace(/ /g, "");
   return { s: /^Cancel/.test(S) ? "x" : S === "Diverted" ? "dv" : S === "Arrived" ? "arr" : ["Departed", "EnRoute", "Approaching"].includes(S) ? "air" : "gnd",
     sD: utc(D.scheduledTime) || dep, eD: utc(D.revisedTime) || utc(D.scheduledTime) || dep, sA: utc(R.scheduledTime) || 0, eA: utc(R.revisedTime) || utc(R.scheduledTime) || Date.parse(f.arr) || 0,
-    gate: D.gate || "", gateD: R.gate || "", belt: R.baggageBelt || "", reg: tailOf((x.aircraft || {}).reg), oD: offOf(D.scheduledTime), oA: offOf(R.scheduledTime), lD: locOf(D.airport), lA: locOf(R.airport) };
+    gate: D.gate || "", gateD: R.gate || "", belt: R.baggageBelt || "", reg: tailOf((x.aircraft || {}).reg), oD: offOf(D.scheduledTime), oA: offOf(R.scheduledTime), st: S, rwD: utc(D.runwayTime) || 0, rwA: utc(R.runwayTime) || 0, lD: locOf(D.airport), lA: locOf(R.airport) };
 }
 const tailOf = (t) => String(t || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
 // the second source's answer for the same flight
-const faOf = (g, now) => { const T = (x) => (x ? Date.parse(x) || 0 : 0); return { at: now, s: g.cancelled ? "x" : g.diverted ? "dv" : g.in_a ? "arr" : g.out_a || g.off_a ? "air" : "gnd", sD: T(g.out_s), eD: T(g.out_a || g.out_e || g.out_s), sA: T(g.in_s), eA: T(g.in_a || g.in_e || g.in_s), gate: g.gate_o || "", gateD: g.gate_d || "", belt: g.bag || "", reg: tailOf(g.reg),
+const faOf = (g, now) => { const T = (x) => (x ? Date.parse(x) || 0 : 0); return { at: now, out: T(g.out_a), s: g.cancelled ? "x" : g.diverted ? "dv" : g.in_a ? "arr" : g.out_a || g.off_a ? "air" : "gnd", sD: T(g.out_s), eD: T(g.out_a || g.out_e || g.out_s), sA: T(g.in_s), eA: T(g.in_a || g.in_e || g.in_s), gate: g.gate_o || "", gateD: g.gate_d || "", belt: g.bag || "", reg: tailOf(g.reg),
   oD: tzOff(g.out_s || now, g.otz || "UTC") || 0, oA: tzOff(g.in_s || now, g.dtz || "UTC") || 0 }; };
 // One view of the flight out of both sources (m = main, fa = second). The main source leads. The second one fills what the main
 // source has left empty, is believed when it knows the flight has left, landed or was cancelled, and its times are used when they
@@ -418,7 +418,8 @@ function flView(r, now) {
     if (r.m && !fresh && r["f" + k] === "fa" && r["w" + k] === mv) return [r[k], "fa", mv];
     return [mv, r.m ? "m" : "fa", mv];
   };
-  [v.eD, v.feD, v.weD] = pick("eD", "sD"); [v.eA, v.feA, v.weA] = pick("eA", "sA");
+  [v.eD, v.feD, v.weD] = pick("eD", "sD"); if (r.m && a && a.out) { v.eD = a.out; v.feD = "fa"; }   // it has left the gate: that time stands, the main source may go on to show the takeoff
+  [v.eA, v.feA, v.weA] = pick("eA", "sA");
   Object.assign(v, { sD: m.sD, sA: m.sA, gate: m.gate || (a && a.gate) || r.gate || "", gateD: m.gateD || (a && a.gateD) || r.gateD || "", belt: m.belt || (a && a.belt) || r.belt || "",
     // a tail the main source changes by itself is not believed until the second source names it too
     reg: (a && a.reg) || r.reg || m.reg, tD: hhmm(v.eD, m.oD), tA: hhmm(v.eA, m.oA), oD: m.oD, oA: m.oA, lD: m.lD || r.lD || APLL[r.f && r.f.o] || null, lA: m.lA || r.lA || APLL[r.f && r.f.d] || null });
@@ -427,10 +428,21 @@ function flView(r, now) {
 async function flSave(st, f, list, now, byAlert) {
   const m = flightOf(list, f); if (!m) return null;
   return lock(flKey(f), async () => {
-    const old = (await st.get(flKey(f))) || {}, rec = flView({ ...old, m, f: { c: f.c, n: f.n, o: f.o, d: f.d, date: f.date, dep: f.dep, arr: f.arr }, t: now, u: now, tried: byAlert ? old.tried || 0 : now }, now);   // an alert does not postpone the regular check
+    const old = (await st.get(flKey(f))) || {};
+    // the second source may have been asked before this record was opened: what it said then counts too
+    if (!old.fa) { const c = await st.get("fac:" + f.c + f.n + "_" + f.date), g = c && c.v && c.v.found && c.v.flight; if (g && c.at && (!g.o || g.o === f.o) && (!g.d || g.d === f.d || g.diverted)) { old.fa = faOf(g, c.at); await safely(() => track.second(st, f.c + f.n, f.date, g, c.at, (t, z) => tzOff(t || now, z || "UTC"))); } }
+    const rec = flView({ ...old, m, f: { c: f.c, n: f.n, o: f.o, d: f.d, date: f.date, dep: f.dep, arr: f.arr }, t: now, u: now, tried: byAlert ? old.tried || 0 : now }, now);   // an alert does not postpone the regular check
     await st.put(flKey(f), rec);
     return rec;
   });
+}
+// Has this flight left the gate, as far as anything here knows? Returns when (0 = no). A "departure time" that moves after that is the
+// takeoff or a late echo, never a delay: UA 1611 on 2026-12-31 left at 14:39, 2 min early, and was told as "Departs 14:52 (+11 min)".
+async function leftGate(st, c, n, date, o, d, dep, to) {
+  const F = await st.get("fac:" + c + n + "_" + date), g = F && F.v && F.v.found && F.v.flight;
+  if (g && (g.out_a || g.off_a) && (!g.o || g.o === o)) return Date.parse(g.out_a || g.off_a) || 0;
+  for (const [, q] of await st.list({ prefix: "lv:" })) if (q.nm === c + " " + n && q.O.c === o && q.D.c === d && (dep ? Math.abs(q.dep - dep) < 6 * 3600000 : new Date(q.dep + (q.O.off || 0) * 60000).toISOString().slice(0, 10) === date) && (q.ev.off || (q.ev.push && !(to > Date.now() + 2 * 60000)))) return q.ev.push || q.ev.off;   // seen moving away, but the airline now names a later time still to come: it may have gone back, so that is told
+  return 0;
 }
 // What the second source found, whoever asked and for whatever reason: into the same record, so it is pushed like any other change.
 async function faFeed(st, fac, g, now) {
@@ -563,7 +575,7 @@ async function inbound(env, st, now, k, f, lv, subs, O, D) {
     const L = lv && lv.last, faNow = I.fok && now - I.fok < 30 * 60000, m = /^([A-Z]{3})0*(\d+)$/.exec(csOf(I.id));
     if (lv && (lv.ev.in_land || lv.ev.in_park)) { I.done = 1; if (lv.ev.in_land) I.in_e = lv.ev.in_land; }
     // on its way under its own flight number: distance and speed give an estimate for free
-    else if (!faNow && L && !L.g && now - L.t < 15 * 60000 && L.gs > 120 && m && new RegExp("^" + m[1] + "0*" + m[2] + "[A-Z]?$").test(L.cs || "")) { I.in_e = Math.round(L.t + ((km(L.lat, L.lon, O.lat, O.lon) / (L.gs * 1.852)) * 60 + 6) * 60000); I.sig = now; }
+    else if (!faNow && L && !L.g && now - L.t < 15 * 60000 && landEst(L, O, L.t) && m && new RegExp("^" + m[1] + "0*" + m[2] + "[A-Z]?$").test(L.cs || "")) { I.in_e = landEst(L, O, L.t); I.sig = now; }
     else if (!faNow && !I.done && I.c < 3 && I.date && now - (I.sig || 0) > 20 * 60000 && ((I.out && now > I.out + 15 * 60000 && now - I.chk > 30 * 60000) || (mins < 75 && now - I.chk > 45 * 60000))) {
       I.c++; I.chk = now;
       const y = toMe(await adbGet(env, st, now, "/flights/number/" + I.id + "/" + I.date, fk(f)));
@@ -777,8 +789,9 @@ async function runAlerts(env, st, now) {
     // flight news: only when the owner switched it on for this person
     if (alertsOn(u, id)) {
       for (const f of flights) {
-        const r = await st.get(flKey(f)), s = A[fk(f)] || {};
+        let r = await st.get(flKey(f)); const s = A[fk(f)] || {};
         if (!r) continue;
+        if (r.s === "gnd" && r.sD && now > r.sD - 3600000 && (await leftGate(st, f.c, f.n, f.date, f.o, f.d, r.sD, r.eD))) r = { ...r, s: "air" };   // left the gate: no departure news any more
         const up = r.u || r.t || 0;
         if (up > (s.rt || 0) && now - up < 30 * 60000 && r.sD && !s.cancelled && !s.arrd) { msgs.push(...flNews(r, f, s)); s.rt = up; A[fk(f)] = s; if (s.arrd) done.push([f.c + " " + f.n, r.eD]); }
         if (!s.cancelled && !s.arrd) { const w = await earlySigns(st, r, f, s, now); if (w.length) { msgs.push(...w); } if (w.length || s.dirty) { delete s.dirty; A[fk(f)] = s; } }
@@ -927,6 +940,13 @@ async function planeNow(reg, prio, who) {
   } catch (e) { return { err: 0 }; }
 }
 // one observation -> events. Returns the list of new event names.
+// When a plane will land, worked out from its place and speed. Only while it is high and level: in the climb and in the approach the speed
+// says nothing about the rest of the way (UA 1611, 2026-12-31: 300 ft after takeoff at 197 mph read as "1 h 5 min behind").
+export const landEst = (s, at, t) => {
+  if (!s || s.g || s.lat == null || !at || at.lat == null || !(s.gs >= 250)) return 0;
+  if (!(s.vr == null ? s.alt >= 28000 : s.alt >= 18000 && Math.abs(s.vr) <= 600)) return 0;
+  return Math.round(t + ((km(s.lat, s.lon, at.lat, at.lon) / (s.gs * 1.852)) * 60 + 6) * 60000);
+};
 function liveStep(rec, s, now) {
   const ev = rec.ev, q = rec.st, fresh = [];
   const set = (k, v) => { if (!ev[k]) { ev[k] = v; fresh.push(k); } };
@@ -974,7 +994,9 @@ function liveStep(rec, s, now) {
     }
     q.air = true; q.still = 0; q.move = 0;
   }
-  rec.last = { t: now, g: s.g, gs: s.gs, alt: s.alt, lat: s.lat, lon: s.lon, ...(s.cs ? { cs: s.cs } : {}) };
+  rec.last = { t: now, g: s.g, gs: s.gs, alt: s.alt, lat: s.lat, lon: s.lon, vr: s.vr || 0, ...(s.cs ? { cs: s.cs } : {}) };
+  // counted from the moment the plane was heard, and kept through the descent, when a new one cannot be made
+  if (ev.off && !ev.land) { const e = landEst(rec.last, rec.D, now); if (e) rec.est = { e, at: now }; }
   return fresh;
 }
 async function livePoll(st, rec, now, prio) {
@@ -1414,7 +1436,7 @@ export async function handle(req, env, st) {
     if (req.method !== "POST" || p.length < 60 || p.slice(4) !== (await st.get("whkey"))) return J({ error: "notfound" }, 404);
     return J({ ok: await hook(st, req, now) });
   }
-  if (p === "/") return J({ ok: true, service: "travel-relay", build: 82, wifi: (await st.get("wfl")) || null, pastWeek: [...(await st.list({ prefix: "hist:" }))].map(([k, v]) => ({ k: k.slice(5), day: v.day || null, err: v.err || null, lastFailMin: v.failAt ? Math.round((now - v.failAt) / 60000) : null, tries: (v.bad || v.fails || 0) + (v.busy || 0) })), feeder: { lastAgeS: FED.at ? Math.round((now - FED.at) / 1000) : null, tails: Object.keys(FED.ac), heard: Object.fromEntries(Object.entries(FED.ac).map(([t, a]) => [t, a ? { cs: String(a.flight || "").trim(), alt: a.alt_baro, gs: a.gs, lat: a.lat == null ? null : Math.round(a.lat * 100) / 100, lon: a.lon == null ? null : Math.round(a.lon * 100) / 100, vr: a.baro_rate } : null])), used: FED.n, refused: FED.bad, trigger: await (async () => { const k = await st.get("fedkick"); return { on: !!env.GH_TOKEN, lastAgeS: k && k.at ? Math.round((now - k.at) / 1000) : null, status: k ? k.s : null, today: k && k.day === day(now) ? k.n : 0 }; })() }, mainSourceRefusedMinAgo: await (async () => { const d = await st.get("adbdown"); return d ? Math.round((now - d) / 60000) : null; })(), guards: { signal: { tiers: SIG_TIER, perMinute: SIG_MIN, perPersonLookups: SIG_USER, held: FEEDN.held }, flightData: { allPerDay: ALL_CAP, usedToday: await allUsed(st, now), perPerson: DAY_CAP, unitsPerMonth: MONTH_UNITS, unitsThisMonth: await monthUsed(st, now) }, flightAware: { perMonthUSD: FA_LIMIT, perDay: FA_DAY, perMinute: FA_MIN } }, feeds: { day: FEEDN.day, used: FEEDN.n, by: Object.entries(FEEDN.by).reduce((o, [k, v]) => { const kk = k.startsWith("app:") ? "app" : k; o[kk] = { n: (o[kk] ? o[kk].n : 0) + v.n, ok: (o[kk] ? o[kk].ok : 0) + v.ok }; return o; }, {}), budget: Object.fromEntries(FEEDS.map((f) => [f.id, f.budget])), restingMin: Object.fromEntries(Object.entries(FEEDN.cool).map(([k, v]) => [k, Math.max(0, Math.round((v - now) / 60000))])), lastErr: FEEDN.err }, cron: await (async () => { const k = await st.get("cronmark"); return k ? { ageS: Math.round((now - k.at) / 1000), steps: k.steps } : null; })(), faErr: (await st.get("faerr")) || null, fac: [...(await st.list({ prefix: "fac:" }))].map(([k, r]) => ({ k: k.slice(4), nm: r.nm, dep: r.dep, cp: Object.keys(r.cp || {}), push: r.push || null, fb: r.fb || null, last: r.last || null, has: !!(r.v && r.v.flight), out: !!(r.v && r.v.flight && r.v.flight.out_a), off: !!(r.v && r.v.flight && r.v.flight.off_a), standIn: r.si || 0, ageMin: r.at ? Math.round((now - r.at) / 60000) : null, posOnce: r.posOnce || null, posRes: r.posRes || null, hops: r.hopsN ? { tries: r.hopsN, last: r.hopsLast || null, flights: r.hops ? r.hops.list.map((h) => h.ident + " " + h.from + "-" + h.to) : [] } : null })), alertPlan: (await st.get("wh")) || null, alerts: { moved: (await st.get("whr")) || null, on: [...(await st.list({ prefix: "sb:" }))].map(([k, q]) => ({ k: k.slice(3), n: q.n || 0, on: !!q.id, code: q.code, tries: q.tries })), trial: (await st.get("wht")) || null, err: (await st.get("hkerr")) || null }, outbox: (await st.list({ prefix: "ob:" })).size, outboxErr: (await st.get("oberr")) || null, weather: [...(await st.list({ prefix: "wx:" }))].map(([k, w]) => ({ ap: k.slice(3), code: w.code == null ? null : w.code, ageMin: w.at ? Math.round((now - w.at) / 60000) : null })), flights: [...(await st.list({ prefix: "fl:" }))].map(([k, r]) => ({ k: k.slice(3), s: r.s || null, ageMin: r.t ? Math.round((now - r.t) / 60000) : null, triedMin: r.tried ? Math.round((now - r.tried) / 60000) : null, times: r.feD || null, second: r.fa ? Math.round((now - r.fa.at) / 60000) : null, inbound: r.inb && r.inb.id ? r.inb.id : null, inboundLooks: (r.inb && r.inb.fn) || 0 })), feedPausedMin: Math.max(0, Math.round((((await st.get("feedpause")) || 0) - now) / 60000)), live: [...(await st.list({ prefix: "lv:" }))].map(([k, q]) => ({ k: k.slice(3), ev: Object.keys(q.ev || {}), lastAgeS: q.last ? Math.round((now - q.last.t) / 1000) : null, air: q.last ? !q.last.g : null, polledAgeS: q.polled ? Math.round((now - q.polled) / 1000) : null, nm: q.nm, dep: q.dep, regAt: q.regAt || 0, miss: q.miss || 0, feedErr: q.feedErr == null ? null : q.feedErr, depInMin: Math.round((q.dep - now) / 60000), cs: q.cs || null })), liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faKeySet: !!env.FA_KEY, fa: env.FA_KEY ? faPub((await st.get("fa")) || {}) : null, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
+  if (p === "/") return J({ ok: true, service: "travel-relay", build: 83, wifi: (await st.get("wfl")) || null, pastWeek: [...(await st.list({ prefix: "hist:" }))].map(([k, v]) => ({ k: k.slice(5), day: v.day || null, err: v.err || null, lastFailMin: v.failAt ? Math.round((now - v.failAt) / 60000) : null, tries: (v.bad || v.fails || 0) + (v.busy || 0) })), feeder: { lastAgeS: FED.at ? Math.round((now - FED.at) / 1000) : null, tails: Object.keys(FED.ac), heard: Object.fromEntries(Object.entries(FED.ac).map(([t, a]) => [t, a ? { cs: String(a.flight || "").trim(), alt: a.alt_baro, gs: a.gs, lat: a.lat == null ? null : Math.round(a.lat * 100) / 100, lon: a.lon == null ? null : Math.round(a.lon * 100) / 100, vr: a.baro_rate } : null])), used: FED.n, refused: FED.bad, trigger: await (async () => { const k = await st.get("fedkick"); return { on: !!env.GH_TOKEN, lastAgeS: k && k.at ? Math.round((now - k.at) / 1000) : null, status: k ? k.s : null, today: k && k.day === day(now) ? k.n : 0 }; })() }, mainSourceRefusedMinAgo: await (async () => { const d = await st.get("adbdown"); return d ? Math.round((now - d) / 60000) : null; })(), guards: { signal: { tiers: SIG_TIER, perMinute: SIG_MIN, perPersonLookups: SIG_USER, held: FEEDN.held }, flightData: { allPerDay: ALL_CAP, usedToday: await allUsed(st, now), perPerson: DAY_CAP, unitsPerMonth: MONTH_UNITS, unitsThisMonth: await monthUsed(st, now) }, flightAware: { perMonthUSD: FA_LIMIT, perDay: FA_DAY, perMinute: FA_MIN } }, feeds: { day: FEEDN.day, used: FEEDN.n, by: Object.entries(FEEDN.by).reduce((o, [k, v]) => { const kk = k.startsWith("app:") ? "app" : k; o[kk] = { n: (o[kk] ? o[kk].n : 0) + v.n, ok: (o[kk] ? o[kk].ok : 0) + v.ok }; return o; }, {}), budget: Object.fromEntries(FEEDS.map((f) => [f.id, f.budget])), restingMin: Object.fromEntries(Object.entries(FEEDN.cool).map(([k, v]) => [k, Math.max(0, Math.round((v - now) / 60000))])), lastErr: FEEDN.err }, cron: await (async () => { const k = await st.get("cronmark"); return k ? { ageS: Math.round((now - k.at) / 1000), steps: k.steps } : null; })(), faErr: (await st.get("faerr")) || null, fac: [...(await st.list({ prefix: "fac:" }))].map(([k, r]) => ({ k: k.slice(4), nm: r.nm, dep: r.dep, cp: Object.keys(r.cp || {}), push: r.push || null, fb: r.fb || null, last: r.last || null, has: !!(r.v && r.v.flight), out: !!(r.v && r.v.flight && r.v.flight.out_a), off: !!(r.v && r.v.flight && r.v.flight.off_a), standIn: r.si || 0, ageMin: r.at ? Math.round((now - r.at) / 60000) : null, posOnce: r.posOnce || null, posRes: r.posRes || null, hops: r.hopsN ? { tries: r.hopsN, last: r.hopsLast || null, flights: r.hops ? r.hops.list.map((h) => h.ident + " " + h.from + "-" + h.to) : [] } : null })), alertPlan: (await st.get("wh")) || null, alerts: { moved: (await st.get("whr")) || null, on: [...(await st.list({ prefix: "sb:" }))].map(([k, q]) => ({ k: k.slice(3), n: q.n || 0, on: !!q.id, code: q.code, tries: q.tries })), trial: (await st.get("wht")) || null, err: (await st.get("hkerr")) || null }, outbox: (await st.list({ prefix: "ob:" })).size, outboxErr: (await st.get("oberr")) || null, weather: [...(await st.list({ prefix: "wx:" }))].map(([k, w]) => ({ ap: k.slice(3), code: w.code == null ? null : w.code, ageMin: w.at ? Math.round((now - w.at) / 60000) : null })), flights: [...(await st.list({ prefix: "fl:" }))].map(([k, r]) => ({ k: k.slice(3), s: r.s || null, ageMin: r.t ? Math.round((now - r.t) / 60000) : null, triedMin: r.tried ? Math.round((now - r.tried) / 60000) : null, times: r.feD || null, feed: r.m ? { st: r.m.st || null, sched: hhmm(r.m.sD, r.m.oD), dep: hhmm(r.m.eD, r.m.oD), runway: r.m.rwD ? hhmm(r.m.rwD, r.m.oD) : null, arr: hhmm(r.m.eA, r.m.oA), runwayArr: r.m.rwA ? hhmm(r.m.rwA, r.m.oA) : null } : null, leftGate: r.fa && r.fa.out ? hhmm(r.fa.out, r.oD || 0) : null, second: r.fa ? Math.round((now - r.fa.at) / 60000) : null, inbound: r.inb && r.inb.id ? r.inb.id : null, inboundLooks: (r.inb && r.inb.fn) || 0 })), feedPausedMin: Math.max(0, Math.round((((await st.get("feedpause")) || 0) - now) / 60000)), live: [...(await st.list({ prefix: "lv:" }))].map(([k, q]) => ({ k: k.slice(3), ev: Object.keys(q.ev || {}), lastAgeS: q.last ? Math.round((now - q.last.t) / 1000) : null, air: q.last ? !q.last.g : null, polledAgeS: q.polled ? Math.round((now - q.polled) / 1000) : null, nm: q.nm, dep: q.dep, est: q.est ? { land: hhmm(q.est.e, q.D.off), ageMin: Math.round((now - q.est.at) / 60000) } : null, regAt: q.regAt || 0, miss: q.miss || 0, feedErr: q.feedErr == null ? null : q.feedErr, depInMin: Math.round((q.dep - now) / 60000), cs: q.cs || null })), liveErr: (await st.get("liveerr")) || null, alertErr: (await st.get("alerterr")) || null, ownerCodeSet: !!env.OWNER_CODE, flightKeySet: !!env.FLIGHT_KEY, faKeySet: !!env.FA_KEY, fa: env.FA_KEY ? faPub((await st.get("fa")) || {}) : null, faaEvents: (await st.get("faadbg:events")) || null, faaOps: (await st.get("faadbg:ops")) || null });
   if (p === "/cron") {
     if (!env.OWNER_CODE || req.headers.get("x-internal") !== env.OWNER_CODE) return J({ error: "notfound" }, 404);
     const mark = { at: now, steps: [] };
@@ -1649,8 +1671,10 @@ export async function handle(req, env, st) {
     // the first early sign of each kind, as the app worked it out from the plane: kept so the log can say how early it was
     const e = body.early;
     if (e && e.w === "late") await safely(() => track.early(st, m[1] + m[2], m[3], now));
-    if (e && (e.w === "late" || e.w === "ahead") && Number.isFinite(e.n) && Math.abs(e.n) < 600 && !L.L.some((x) => x.w === e.w)) { L.L = [...L.L, { t: now, w: e.w, a: Math.round(e.n) }].slice(-LOG_MAX); ch = true; }
+    if (e && (e.w === "late" || (e.w === "ahead" && [...(await st.list({ prefix: "lv:" }))].some(([, q]) => q.est && q.nm === m[1] + " " + m[2] && q.O.c === o && q.D.c === d))) && Number.isFinite(e.n) && Math.abs(e.n) < 600 && !L.L.some((x) => x.w === e.w)) { L.L = [...L.L, { t: now, w: e.w, a: Math.round(e.n), v: 2 }].slice(-LOG_MAX); ch = true; }
     // the second source's own departure estimate, when it moves away from the posted time
+    // taken out: a "departure change" written after the flight had left, and an "ahead" or "behind" from before build 82, made while the plane was still climbing
+    { const lf = await leftGate(st, m[1], m[2], m[3], o, d, 0), ok = L.L.filter((x) => !(x.w === "dep" && lf && x.t > lf && x.b > lf && x.b <= x.t + 2 * 60000) && !(x.w === "ahead" && !x.v)); if (ok.length !== L.L.length) { L.L = ok; ch = true; } }
     const fr = await st.get("fac:" + k), ff = fr && fr.v && fr.v.found ? fr.v.flight : null, fo = ff && !ff.out_a && ff.out_e ? Date.parse(ff.out_e) : 0;
     if (fo && L.dep && fo !== L.fa) { if (Math.abs(fo - L.dep) >= 180000) L.L = [...L.L, { t: fr.at || now, w: "dep2", a: L.dep, b: fo }].slice(-LOG_MAX); L.fa = fo; ch = true; }
     if (ch) { L.at = now; await st.put(lk, L); }
@@ -1874,7 +1898,7 @@ export async function handle(req, env, st) {
     if (liveDue(rec, now) && !rec.polled && !(((await st.get("feedpause")) || 0) > now)) { const fresh = await livePoll(st, rec, now, 2); if (fresh.length) await safely(() => track.plane(st, rec, fresh, now)); }   // only the first look; after that the relay's own schedule decides, however many apps are open
     { const cur = await st.get(k); if (cur && cur.ev) rec.ev = { ...cur.ev, ...rec.ev }; }   // an event written meanwhile by the scheduled check is kept
     await st.put(k, rec);
-    return J({ ok: true, reg: rec.reg, swap, tail, ev: rec.ev, last: rec.last, miss: rec.miss || 0, feedErr: rec.feedErr === undefined ? null : rec.feedErr, now });
+    return J({ ok: true, reg: rec.reg, swap, tail, ev: rec.ev, last: rec.last, est: rec.est || null, miss: rec.miss || 0, feedErr: rec.feedErr === undefined ? null : rec.feedErr, now });
   }
   if (p === "/trip") {
     if (req.method === "GET" && isFol(u)) await safely(() => track.follower(st, u.fol, u.name));
