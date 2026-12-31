@@ -138,7 +138,7 @@ button:focus-visible,a:focus-visible{outline:2px solid #60a5fa;outline-offset:2p
 <div id="hello" hidden style="position:fixed;inset:0;background:#0b1220;z-index:50;overflow-y:auto"></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v3.02.4 · Dec 31, 2026';
+const VERSION='beta v3.02.5 · Dec 31, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -863,7 +863,7 @@ function inbTile(f){const l=f.l,k=f.k,ev=f.ev,g=f.g,reg=l.regSig||l.reg||(g&&g.r
   const sv=Math.max(sevC(f.turn),lm?1:0),tight=f.turn!=null&&f.turn<25;
   return {...t,c:cOf(sv),sev:sv,v:tight?(f.turn<0?'Too late':f.turn+' min'):lm?'+'+(lm>=60?mins(lm):lm+' min'):'On time',dt:`${id} from ${g.from||'?'}${tight?' lands '+(f.turn<0?'after you are due to leave':f.turn+' min before you leave'):lm?', '+lm+' min late':', on time'}`,dd:`${st}. Lands ${tm(due,l.from)} ${EST}, ${tight&&lm?lm+' min late':buf(f.turn)}.<br>${rest}`+src(g.out_a?'one':'est'),why:lm?'late plane':tight?'short turnaround for your plane':'',whyL:lm?'Your plane is running '+lm+' min late':'Your plane lands only '+f.turn+' min before you leave'}}
 function gateTile(f,nx){const t={id:'gt',i:'door-open',l:'Gate',sev:0,c:CL.G};let l=f.l,w='o',pre='';
-  if(f.S==='air'||f.S==='out'||f.S==='landed'||f.S==='done'){if(nx&&nx.l){l=nx.l;pre='Next gate '}else{w='d';pre='Arrival gate '}}
+  if(f.S==='air'||f.S==='out'||f.S==='landed'||f.S==='done'){if(nx&&nx.l){l=nx.l;pre='Next gate '}else{w='d';pre='Arrival gate '}t.l=pre.trim()}
   const g=l['gate_'+w],term=l['term_'+w],same=pre==='Next gate '&&term&&f.l.term_d?(String(term)===String(f.l.term_d)?', the same terminal you land in':', you land in '+TV(f.l.term_d)):'',F=pre==='Next gate '?nx:f;
   const two=g&&l.fa&&String(l.fa['gate_'+w]||'')===String(g)&&!l['gFa_'+w],tr=l['gFa_'+w]?trust('one','2nd source',l.faRecAt,T7):trust(two?'two':'one','airline feed',F.fat,T7),T=(term?'Terminal '+TV(term)+same:'')+(w==='d'&&l.belt?(term?'<br>':'')+'Bags: belt '+GV(l.belt):'');
   if(!g)return {...t,c:CL.N,v:'Not yet',dt:(pre||'Gate ').trim()+' not posted',dd:T+tr};
