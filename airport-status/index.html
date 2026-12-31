@@ -137,7 +137,7 @@ button:focus-visible,a:focus-visible{outline:2px solid #60a5fa;outline-offset:2p
 <div id="hello" hidden style="position:fixed;inset:0;background:#0b1220;z-index:50;overflow-y:auto"></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v3.02.1 · Dec 31, 2026';
+const VERSION='beta v3.02.2 · Dec 31, 2026';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -749,7 +749,7 @@ async function faRun(){const m=/^\s*([A-Za-z0-9]{2})\s*(\d{1,4})\s*$/.exec(faT.n
 async function loadPeople(){if(!ocode)return;try{const j=await rcall('/admin/people');ppl=j.people;TRK.n=j.tracked;ptot=j.total||null;pfa=j.fa||null;psig=j.sig||null;pmsg=''}catch(e){pmsg=emsg(e);if(/\|code$/.test(e.message)){ocode='';lss('ocode','');keyUi()}}peopleUi()}
 async function verCheck(back){try{const r=await fetch('sw.js?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const m=/apt-(v[\d.]+)/.exec(await r.text());const cur=(VERSION.match(/v[\d.]+/)||[''])[0];const vn=v=>String(v).replace(/^v/,'').split('.').map(Number),newer=(a,b)=>{const x=vn(a),y=vn(b);for(let i=0;i<3;i++){if((x[i]||0)!==(y[i]||0))return (x[i]||0)>(y[i]||0)}return false};
   // only ever offer a HIGHER version: right after a release the host can still hand out the previous file for a few minutes
-  if(m&&newer(m[1],cur)){$('upd').hidden=false;$('upd').style.display='block';if(!$('upd').dataset.busy)$('upd').textContent='Tap for new version';if(back===true&&updQuiet())updGo(m[1])}}catch(e){}}
+  if(m&&newer(m[1],cur)){$('upd').hidden=false;$('upd').style.display='block';if(!$('upd').dataset.busy)$('upd').textContent='Tap for new version';$('upd').dataset.v=m[1];let tried='';try{tried=sessionStorage.getItem('updt')||''}catch(e){tried=m[1]}if(back===true&&tried!==m[1]&&updQuiet())updGo(m[1])}}catch(e){}}
 document.addEventListener('click',e=>{if(e.target.id==='gotr'){e.preventDefault();document.querySelector('.seg [data-v=tr]').click()}if(e.target.closest('#kgo')){e.preventDefault();if(FOL)return;document.querySelector('.seg [data-v=set]').click()}});
 let trip=FOL?null:ld('trip',null);
 const lastLeg=()=>{const o=ordered();return o.length?o[o.length-1]:null};
@@ -1393,11 +1393,14 @@ async function updGo(want){const b=$('upd');if(b.dataset.busy)return;b.dataset.b
   const fail=()=>{b.dataset.busy='';b.textContent=want?'Tap for new version':'No connection \u00b7 tap to try again'};
   try{const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),10000);const r=await fetch(location.pathname+'?u='+Date.now(),{cache:'no-store',signal:ctl.signal});const txt=await r.text();clearTimeout(t);
     if(!r.ok||txt.indexOf('const VERSION=')<0||txt.indexOf('</html>')<0)return fail();
-    if(want&&txt.indexOf("const VERSION='beta "+want+' ')<0)return fail();
+    // The host can hand out the previous page for up to 10 minutes after a release. Reloading into it would only bring the button back.
+    if(txt.indexOf("const VERSION='beta "+(want||b.dataset.v)+' ')<0){fail();if(!want)b.textContent='Not ready yet \u00b7 try again in a few minutes';return}
     try{const g=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(g)await Promise.race([g.update(),new Promise(z=>setTimeout(z,3000))])}catch(e){}
     try{if(window.caches){const H={headers:{'content-type':'text/html; charset=utf-8'}};for(const k of await caches.keys()){const c=await caches.open(k);await c.put('./index.html',new Response(txt,H));await c.put('./',new Response(txt,H))}}}catch(e){}
-    if(want){if(!updQuiet())return fail();try{sessionStorage.setItem('updv',VIEW)}catch(e){}}
-    location.replace(location.pathname+location.search)}catch(e){fail()}}
+    if(want){if(!updQuiet())return fail();try{sessionStorage.setItem('updv',VIEW);sessionStorage.setItem('updt',want)}catch(e){return fail()}}
+    // A new address each time: the plain one can still be answered with the previous page. The extra part is removed after loading.
+    const q=new URLSearchParams(location.search);q.set('u',Date.now());location.replace(location.pathname+'?'+q+location.hash)}catch(e){fail()}}
+try{const q=new URLSearchParams(location.search);if(q.has('u')){q.delete('u');history.replaceState(null,'',location.pathname+(String(q)?'?'+q:'')+location.hash)}}catch(e){}
 try{const v=sessionStorage.getItem('updv');sessionStorage.removeItem('updv');if(v&&v!=='tr'&&['air','w','bk'].includes(v))go(v)}catch(e){}
 verCheck();document.addEventListener('visibilitychange',()=>{if(!document.hidden){backAt=Date.now();verCheck(true)}});window.addEventListener('focus',()=>verCheck());setTimeout(pushKeys,5000);setInterval(verCheck,60000);setInterval(offUi,30000);addEventListener('online',offUi);addEventListener('offline',offUi);
 if(!FOL)loadFlights(true);

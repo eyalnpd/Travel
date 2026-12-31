@@ -1,13 +1,14 @@
-const C='apt-v3.02.1',A=['./','./index.html','./manifest.webmanifest','./icon-192.png'];
+const C='apt-v3.02.2',A=['./','./index.html','./manifest.webmanifest','./icon-192.png'];
 const RELAY='https://travel-relay.eyal-6ba.workers.dev';
-self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>c.addAll(A)))});
+self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>Promise.all(A.map(async a=>{const r=await fetch(a+'?n='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error(a);await c.put(a,r)}))))});
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 // Network first, but never hang: on a weak connection (6 s for the page itself, 12 s for the rest) fall back to the saved copy.
 // Every good answer refreshes the saved copy, so there is always something to show.
 self.addEventListener('fetch',e=>{const u=new URL(e.request.url);
 if(u.origin!==location.origin||e.request.method!=='GET')return;
 e.respondWith((async()=>{const nav=e.request.mode==='navigate',ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),nav?6000:12000);
-  try{const r=await fetch(e.request,{cache:'no-store',signal:ctl.signal});clearTimeout(t);
+  // The page itself is asked for under a new address each time: for up to 10 minutes after a release the host answers the plain one with the previous page.
+  try{const q=new URL(u);q.searchParams.set('n',Date.now());q.hash='';const r=await fetch(nav?q.href:e.request,{cache:'no-store',signal:ctl.signal});clearTimeout(t);
     if(r.ok&&!u.search){try{const c=await caches.open(C);await c.put(e.request,r.clone())}catch(err){}}
     return r}
   catch(err){clearTimeout(t);const m=await caches.match(e.request,{ignoreSearch:true})||(nav?(await caches.match('./index.html'))||(await caches.match('./')):null);if(m)return m;throw err}})())});
