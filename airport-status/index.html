@@ -631,13 +631,15 @@ function acLoad(reg,hex){reg=reg.replace(/[^A-Za-z0-9]/g,'').toUpperCase();if(!r
       out={at:Date.now(),a:v?{lat:v[6],lon:v[5],alt_baro:v[8]?'ground':Math.round((v[7]||0)*3.281),gs:(v[9]||0)*1.944,flight:v[1]}:null}}}catch(e){}}
     acc[reg]=out;delete acp[reg];fl();showRes()})()}
 const miles=(a,b)=>{const R=3959,p=Math.PI/180,x=Math.sin((b[0]-a[0])*p/2)**2+Math.cos(a[0]*p)*Math.cos(b[0]*p)*Math.sin((b[1]-a[1])*p/2)**2;return 2*R*Math.asin(Math.sqrt(x))};
+const acGnd=a=>a.alt_baro==='ground'||(+a.gs<40&&(+a.alt_baro||0)<3000),acT=c=>c.at-(+(c.a&&c.a.seen_pos)||0)*1e3;
+const acPos=reg=>{const c=acc[reg.replace(/[^A-Za-z0-9]/g,'').toUpperCase()],a=c&&c.a;return a&&a.lat!=null?{t:acT(c),lat:a.lat,lon:a.lon,alt:+a.alt_baro||0,gs:+a.gs||0,vr:null,g:acGnd(a)}:null};
 function acLine(reg,l,hex){const k=reg.replace(/[^A-Za-z0-9]/g,'').toUpperCase(),c=acc[k];if(!c){acLoad(reg,hex);return 'Now: checking\u2026'}if(Date.now()-c.at>2*6e4)acLoad(reg,hex);
   if(c.err)return '';if(!c.a||c.a.lat==null)return 'Now: not on trackers (usually parked)';
-  const a=c.a,pos=[a.lat,a.lon],org=l.fll||APLL[l.from],gnd=a.alt_baro==='ground'||(+a.gs<40&&(+a.alt_baro||0)<3000);
+  const a=c.a,pos=[a.lat,a.lon],org=l.fll||APLL[l.from],gnd=acGnd(a),pre=Date.now()-acT(c)<2*6e4?'Now: ':'Last heard '+ageTxt(acT(c))+': ';
   let near=null,nd=1e9;Object.keys(APLL).forEach(q=>{const d=miles(pos,APLL[q]);if(d<nd){nd=d;near=q}});
   const dist=org?Math.round(miles(pos,org)):null,W=t=>`<span style="color:#dfe7ff">${t}</span>`;
-  if(gnd)return nd<6&&near===l.from?'Now: '+PC('land','at '+l.from):'Now: '+PC('wait','on the ground'+(nd<6?' at '+near:''))+(dist!=null?' \u00b7 '+dist+' mi away':'');
-  return 'Now: '+PC('air',dist!=null?dist+' mi from '+l.from:'in the air')+' \u00b7 '+(Math.round((+a.alt_baro||0)/1000)*1000).toLocaleString()+' ft'}
+  if(gnd)return nd<6&&near===l.from?pre+PC('land','at '+l.from):pre+PC('wait','on the ground'+(nd<6?' at '+near:''))+(dist!=null?' \u00b7 '+dist+' mi away':'');
+  return pre+PC('air',dist!=null?dist+' mi from '+l.from:'in the air')+' \u00b7 '+(Math.round((+a.alt_baro||0)/1000)*1000).toLocaleString()+' ft'}
 async function fetchRoute(o,d,date){const k=o+'-'+d+'_'+date;
   let wins=[['00:00','11:59'],['12:00','23:59']];
   if(OFF[o]!=null){const ln=new Date(Date.now()+OFF[o]*6e4-20*6e4).toISOString();if(ln.slice(0,10)===date){const a=ln.slice(11,16),e=new Date(Date.parse(ln)+719*6e4).toISOString();wins=[[a,e.slice(0,10)===date?e.slice(11,16):'23:59']]}}
@@ -860,11 +862,14 @@ const isDay=x=>x.date===ymd(0)?'':dn(x.date,1);
 
 // ==== the icons under the main card. Each returns {id,i,c,v,l,dt,dd,sev,why,whyL}: sev 1 = keep an eye, 3 = at risk
 function inbTile(f){const l=f.l,k=f.k,ev=f.ev,g=f.g,reg=l.regSig||l.reg||(g&&g.reg),craft=[reg&&'Tail '+esc(reg),l.type||(g&&g.type)].filter(Boolean).join(', '),t={id:'inb',i:'plane',l:'Your plane',c:CL.G,sev:0};
-  if(f.S==='air'||f.S==='out'){const p=f.p,sig=trust('ok','plane signal',p&&p.t,T7);
-    const mv=f.fresh&&f.now-p.t>=2*6e4&&(p.vr==null?p.alt<18000:Math.abs(p.vr)>600);   // climbing or descending: a height from 2 minutes ago is not its height now
-    if(f.fresh&&!p.g)return {...t,...(mv?{v:'In the air'}:{l:'Altitude',mph:p.gs>0?Math.round(p.gs*1.15):0,v:(Math.round((p.alt||0)/100)*100).toLocaleString('en-US')+' ft'}),dt:esc(l.reg||l.regSig||f.nm)+' is in the air',dd:`Speed ${Math.round(p.gs*1.15)} mph${f.togo!=null?' \u00b7 '+Math.round(f.togo)+' mi to go':''}<br>${esc(l.type||'')}${sig}`};
-    if(f.fresh&&f.S==='out')return {...t,v:p.gs>1?'Taxiing':'Stopped',dt:esc(l.reg||f.nm)+' is on the ground at '+l.from,dd:(p.gs>1?'Moving at '+Math.round(p.gs*1.15)+' mph':'Not moving right now')+'<br>'+esc(l.type||'')+sig};
-    const nw=l.reg?acLine(l.reg,{from:l.to,fll:l.tll},l.hex):'';return {...t,c:CL.N,v:'No signal',dt:'This plane is not heard right now',dd:[nw&&!/not on trackers|checking/.test(nw)?nw:'Times come from the airline feed until it is heard again.',craft].filter(Boolean).join('<br>')}}
+  if(f.S==='air'||f.S==='out'){let p=f.p,fresh=f.fresh,togo=f.togo;
+    // the server's reading is old: a newer one from this phone's own lookup counts too, so "not heard" is never said next to a live position
+    const nw=!fresh&&l.reg?acLine(l.reg,{from:l.to,fll:l.tll},l.hex):'',own=!fresh&&l.reg?acPos(l.reg):null;if(own&&f.now-own.t<4*6e4&&(!p||own.t>p.t)){p=own;fresh=true;const ll=APLL[l.to];if(ll&&!p.g)togo=miDist(p.lat,p.lon,ll[0],ll[1])}
+    const sig=trust('ok','plane signal',p&&p.t,T7);
+    const mv=fresh&&f.now-p.t>=2*6e4&&(p.vr==null?p.alt<18000:Math.abs(p.vr)>600);   // climbing or descending: a height from 2 minutes ago is not its height now
+    if(fresh&&!p.g)return {...t,...(mv?{v:'In the air'}:{l:'Altitude',mph:p.gs>0?Math.round(p.gs*1.15):0,v:(Math.round((p.alt||0)/100)*100).toLocaleString('en-US')+' ft'}),dt:esc(l.reg||l.regSig||f.nm)+' is in the air',dd:`Speed ${Math.round(p.gs*1.15)} mph${togo!=null?' \u00b7 '+Math.round(togo)+' mi to go':''}<br>${esc(l.type||'')}${sig}`};
+    if(fresh&&f.S==='out')return {...t,v:p.gs>1?'Taxiing':'Stopped',dt:esc(l.reg||f.nm)+' is on the ground at '+l.from,dd:(p.gs>1?'Moving at '+Math.round(p.gs*1.15)+' mph':'Not moving right now')+'<br>'+esc(l.type||'')+sig};
+    return {...t,c:CL.N,v:'No signal',dt:'This plane is not heard right now',dd:[nw&&!/not on trackers|checking/.test(nw)?nw:'Times come from the airline feed until it is heard again.',craft].filter(Boolean).join('<br>')}}
   const sevC=n=>n<5?3:n<25?2:0,cOf=s=>s>=2?CL.R:s?CL.A:CL.G,sw=swapLine(l,g?sp2(g.ident)+' from '+(g.from||'?'):reg?'tail '+reg:'');
   const own=g&&g.typed&&!FOL?`${g.by==='auto'?'Found automatically':g.by?'Added by '+esc(g.by):'Typed by you'}${fw()?'':` \u00b7 <a href="#" data-inbchg="${k}">change</a>`}`:g&&!f.gsure?'Estimate from the arrivals board, not confirmed.':'';
   if(f.HV&&!f.inLand&&!ev.in_park){const H=f.HV,sv=Math.max(sevC(H.turn),H.delay||H.turn<45?1:0),rows=H.rows.map(r=>`${W8(esc(sp2(r.h.ident)))} ${r.h.from||'?'} to ${r.h.to||'?'}, ${tm(r.h.out_a||r.h.out_e||r.h.out_s,r.h.from)} \u2192 ${tm(r.h.in_e||r.h.in_s,r.h.to)}, ${r.st==='air'?col('in the air',CL.B):r.st==='late'?col(r.dl+' min late',CL.A):r.st==='ok'?col('on schedule',CL.G):'scheduled'}`);
