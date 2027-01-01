@@ -1,4 +1,4 @@
-const C='apt-v3.09.4',A=['./','./index.html','./manifest.webmanifest','./icon-192.png'];
+const C='apt-v3.09.5',A=['./','./index.html','./manifest.webmanifest','./icon-192.png'];
 const RELAY='https://travel-relay.eyal-6ba.workers.dev';
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>Promise.all(A.map(async a=>{const r=await fetch(a+'?n='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error(a);await c.put(a,r)}))))});
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
