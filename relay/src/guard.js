@@ -18,12 +18,16 @@ function tally(p, req, now, refused) {
   TALLY.since ||= now; TALLY.calls++; if (refused) TALLY.refused++;
   const k = p.startsWith("/adb/") ? "/adb" : p.startsWith("/wh/") ? "/wh" : p === "/me" ? "/me" + howOf(req) : p; TALLY.by[k] = (TALLY.by[k] || 0) + 1; TALLY.last = now;
 }
-export const guardInfo = (now) => ({ minutes: TALLY.since ? Math.round((now - TALLY.since) / 6000) / 10 : 0, calls: TALLY.calls, refused: TALLY.refused, lastCallAgeS: TALLY.last ? Math.round((now - TALLY.last) / 1000) : null, by: TALLY.by });
+// the store did not answer. Over the platform's daily limit it is left alone for a minute, so nothing keeps knocking.
+let downUntil = 0, downWhy = "";
+const DOWN = () => new Response(JSON.stringify({ error: "down" }), { status: 503, headers: { "content-type": "application/json", "retry-after": "60" } });
+export function down(e, now) { const limit = /exceeded|limit/i.test(String(e && e.message)); downWhy = limit ? "daily limit" : "error"; if (limit) downUntil = now + 6e4; return DOWN(); }
+export const guardInfo = (now) => ({ store: now < downUntil ? downWhy : "ok",  minutes: TALLY.since ? Math.round((now - TALLY.since) / 6000) / 10 : 0, calls: TALLY.calls, refused: TALLY.refused, lastCallAgeS: TALLY.last ? Math.round((now - TALLY.last) / 1000) : null, by: TALLY.by });
 const CALL = new Map(), HELD = new Map(), SEEN = { day: "", n: 0 };
 const no = (s, error) => new Response(JSON.stringify({ error, message: "The server is saving its daily limit. Try again later." }), { status: s, headers: { "content-type": "application/json", "cache-control": "no-store", "retry-after": "60" } });
 // a Response to send at once, or null = ask the store
 export function gate(req, now) {
-  const r = gate0(req, now), p = new URL(req.url).pathname; if (p !== "/guard" && PATHS.test(p)) tally(p, req, now, !!r && r.status === 429); return r;
+  const r = gate0(req, now), p = new URL(req.url).pathname; if (p !== "/guard" && PATHS.test(p)) tally(p, req, now, !!r && r.status === 429); return r || (now < downUntil ? DOWN() : null);
 }
 function gate0(req, now) {
   const p = new URL(req.url).pathname, h = HELD.get(p), H = req.headers;

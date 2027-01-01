@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { handle, cors } from "./core.js";
-import { gate, passed, count } from "./guard.js";
+import { gate, passed, count, down } from "./guard.js";
 
 export class Store extends DurableObject {
   async fetch(req) {
@@ -18,6 +18,8 @@ export default {
     if (new URL(req.url).pathname === "/cron") return new Response("not found", { status: 404 });
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(req) });
     const stop = gate(req, Date.now()); if (stop) return stop;
-    return passed(req, await env.STORE.get(env.STORE.idFromName("main")).fetch(req), Date.now());
+    // An error that is not caught ends this copy of the Worker, and with it the guard's memory. The app shows Offline for this answer.
+    try { return passed(req, await env.STORE.get(env.STORE.idFromName("main")).fetch(req), Date.now()); }
+    catch (e) { return down(e, Date.now()); }
   },
 };
