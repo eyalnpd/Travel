@@ -8,12 +8,26 @@ const PATHS = /^\/(|faa\/(events|ops)|feed|feed\/want|near|near\/(want|put)|push
 const KEEP_ON = /^\/(feed|feed\/want|near\/(want|put)|push\/next|wh\/.+)$/;
 const utc = (now) => new Date(now).toISOString().slice(0, 10);
 
+// how the app says it was opened (new, reload, back; Home Screen or browser; phone or computer): a fixed list, never a name
+const howOf = (req) => { const h = new URL(req.url).searchParams.get("how") || ""; return /^(new|reload|back)(-update)?-(home|browser)-(phone|computer)$/.test(h) ? " " + h : ""; };
+
 // ---- in the Worker
+// what this copy of the Worker saw, for /guard: counts only. It answers even when the store is over its limit.
+const TALLY = { since: 0, calls: 0, refused: 0, by: {} };
+function tally(p, req, now, refused) {
+  TALLY.since ||= now; TALLY.calls++; if (refused) TALLY.refused++;
+  const k = p.startsWith("/adb/") ? "/adb" : p.startsWith("/wh/") ? "/wh" : p === "/me" ? "/me" + howOf(req) : p; TALLY.by[k] = (TALLY.by[k] || 0) + 1; TALLY.last = now;
+}
+export const guardInfo = (now) => ({ minutes: TALLY.since ? Math.round((now - TALLY.since) / 6000) / 10 : 0, calls: TALLY.calls, refused: TALLY.refused, lastCallAgeS: TALLY.last ? Math.round((now - TALLY.last) / 1000) : null, by: TALLY.by });
 const CALL = new Map(), HELD = new Map(), SEEN = { day: "", n: 0 };
 const no = (s, error) => new Response(JSON.stringify({ error, message: "The server is saving its daily limit. Try again later." }), { status: s, headers: { "content-type": "application/json", "cache-control": "no-store", "retry-after": "60" } });
 // a Response to send at once, or null = ask the store
 export function gate(req, now) {
+  const r = gate0(req, now), p = new URL(req.url).pathname; if (p !== "/guard" && PATHS.test(p)) tally(p, req, now, !!r && r.status === 429); return r;
+}
+function gate0(req, now) {
   const p = new URL(req.url).pathname, h = HELD.get(p), H = req.headers;
+  if (p === "/guard") return new Response(JSON.stringify(guardInfo(now)), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
   if (!PATHS.test(p)) return new Response("not found", { status: 404 });
   if (h && req.method === "GET" && now - h.at < HOLD[p]) return new Response(h.body, { status: 200, headers: h.headers });
   if (SEEN.day === utc(now) && SEEN.n >= DAY_MAX && !KEEP_ON.test(p) && p !== "/") return no(429, "daylimit");
@@ -40,7 +54,7 @@ export async function passed(req, res, now) {
 // ---- in the store: today's count and what asked for it. Kept in memory, written by the timer once a minute and every 20 requests.
 let RQ = null, unsaved = 0;
 export async function count(st, req, now) {
-  const d = utc(now), p = new URL(req.url).pathname, k = p.startsWith("/adb/") ? "/adb" : p.startsWith("/wh/") ? "/wh" : p;
+  const d = utc(now), p = new URL(req.url).pathname, k = p.startsWith("/adb/") ? "/adb" : p.startsWith("/wh/") ? "/wh" : p === "/me" ? "/me" + howOf(req) : p;
   if (!RQ) { const s = await st.get("rq"); RQ ||= s || { day: d, n: 0, by: {} }; }
   if (RQ.day !== d) RQ = { day: d, n: 0, by: {}, last: { day: RQ.day, n: RQ.n } };
   RQ.n++; RQ.by[k] = (RQ.by[k] || 0) + 1;
