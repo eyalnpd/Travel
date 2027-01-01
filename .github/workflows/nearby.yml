@@ -1,0 +1,106 @@
+name: Planes nearby scan
+# One scan for the Nearby tab. The free plane-signal feeds refuse the relay's shared address, so this job asks them, only when a
+# person opens the tab. The place (rounded to about half a mile, no name) comes from the relay over a connection that only this
+# repository's own job can use. It is never an input and NEVER printed: these logs are public.
+on:
+  workflow_dispatch:
+permissions:
+  id-token: write
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Look up the planes and hand them to the relay
+        run: |
+          python3 - <<'PY'
+          import csv, io, json, math, os, re, time, urllib.request, urllib.error
+          from concurrent.futures import ThreadPoolExecutor
+          RELAY = "https://travel-relay.eyal-6ba.workers.dev"
+          LIST = "https://raw.githubusercontent.com/vradarserver/standing-data/main/"
+          def get(url, headers=None, data=None, timeout=10):
+              req = urllib.request.Request(url, data=data, headers={"User-Agent": "travel-status-feeder", "Accept": "application/json", **(headers or {})})
+              try:
+                  with urllib.request.urlopen(req, timeout=timeout) as r:
+                      return r.status, r.read()
+              except urllib.error.HTTPError as e:
+                  return e.code, b""
+              except Exception:
+                  return 0, b""
+          s, b = get(os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"] + "&audience=travel-relay", {"Authorization": "bearer " + os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]})
+          if s != 200:
+              print("no identity token:", s); raise SystemExit(1)
+          me = {"Authorization": "Bearer " + json.loads(b)["value"]}
+          s, b = get(RELAY + "/near/want", me)
+          cells = json.loads(b)["cells"] if s == 200 else []
+          print("relay", s, "scans to do:", len(cells))
+          FEEDS = [("adsb.fi", lambda a, o: f"https://opendata.adsb.fi/api/v3/lat/{a}/lon/{o}/dist/10"), ("adsb.lol", lambda a, o: f"https://api.adsb.lol/v2/point/{a}/{o}/10")]
+          num = lambda v: v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+          def scan(k):
+              tried = {}
+              for name, url in FEEDS:
+                  s, b = get(url(*k.split(",")), timeout=8); tried[name] = s
+                  try:
+                      j = json.loads(b) if s == 200 else None
+                  except ValueError:
+                      j = None
+                  if not j or j.get("ac", j.get("aircraft")) is None:
+                      continue
+                  out = []
+                  for a in j.get("ac") or j.get("aircraft") or []:
+                      alt = num(a.get("alt_baro")) if a.get("alt_baro") is not None else num(a.get("alt_geom"))
+                      if alt is None or num(a.get("lat")) is None or num(a.get("lon")) is None:
+                          continue
+                      out.append({"hex": a.get("hex"), "cs": (a.get("flight") or "").strip(), "reg": a.get("r"), "type": a.get("t"), "desc": a.get("desc"), "lat": a["lat"], "lon": a["lon"], "alt": alt, "gs": num(a.get("gs")), "track": num(a.get("track")), "vr": num(a.get("baro_rate")) if a.get("baro_rate") is not None else num(a.get("geom_rate")), "seen": num(a.get("seen_pos")) or 0, "mil": bool((a.get("dbFlags") or 0) & 1)})
+                  return {"src": name, "ac": out, "tried": tried, "t": time.time()}
+              return {"tried": tried}
+          # the usual route of a flight number, from a free public list. Some entries are wrong or old, so a route is used
+          # only when it fits where the plane is, where it is heading and whether it climbs or descends. No place is sent.
+          def table(path):
+              s, b = get(LIST + path)
+              return list(csv.reader(io.StringIO(b.decode("utf-8-sig", "replace")))) if s == 200 else []
+          def mi(a, b):
+              p = math.pi / 180
+              x = math.sin((b[0] - a[0]) * p / 2) ** 2 + math.cos(a[0] * p) * math.cos(b[0] * p) * math.sin((b[1] - a[1]) * p / 2) ** 2
+              return 7918 * math.asin(min(1, math.sqrt(x)))
+          def to(a, b):
+              r = math.radians; d = r(b[1] - a[1])
+              return math.degrees(math.atan2(math.sin(d) * math.cos(r(b[0])), math.cos(r(a[0])) * math.sin(r(b[0])) - math.sin(r(a[0])) * math.cos(r(b[0])) * math.cos(d)))
+          def fits(a, O, D):
+              P = (a["lat"], a["lon"]); do, dd, t = mi(O, P), mi(P, D), mi(O, D); alt, vr, tr = a["alt"], a["vr"] or 0, a["track"]
+              if do + dd - t >= max(40, .15 * t) or (alt <= 10000 and min(do, dd) >= 60):
+                  return False
+              if tr is not None and min(do, dd) > 30 and abs((to(P, D) - tr + 180) % 360 - 180) >= 70:
+                  return False
+              return not (alt < 12000 and min(do, dd) < 60 and abs(vr) > 250 and (vr > 0) != (do < dd))
+          def routes(acs):
+              code = lambda a: (re.match(r"^([A-Z]{3})\d", a["cs"]) or [None, None])[1]
+              al = sorted({code(a) for a in acs} - {None})
+              with ThreadPoolExecutor(12) as ex:
+                  R = {r[0]: r[4].split("-") for t in ex.map(lambda c: table(f"routes/schema-01/{c[0]}/{c}-all.csv"), al) for r in t if len(r) > 4}
+                  need = sorted({x[:2] for a in acs for x in R.get(a["cs"], []) if len(x) > 2})
+                  A = {}
+                  for t in ex.map(lambda c: table(f"airports/schema-01/{c[0]}/{c}.csv"), need):
+                      for r in t[1:]:
+                          try: A[r[0]] = (float(r[6]), float(r[7]), r[3], r[4])
+                          except (ValueError, IndexError): pass
+              for a in acs:
+                  c = R.get(a["cs"], [])
+                  for o, d in zip(c, c[1:]):
+                      if o in A and d in A and A[o][2] and A[d][2] and fits(a, A[o], A[d]):
+                          a["route"] = [A[o][2], A[o][3], A[d][2], A[d][3]]; break
+          done = {}
+          for i, k in enumerate(cells):
+              if i: time.sleep(1.1)   # the feeds allow one question a second
+              done[k] = scan(k)
+          try:
+              routes([a for v in done.values() for a in v.get("ac", [])])
+          except Exception as e:
+              print("routes left out:", type(e).__name__)
+          for v in done.values():
+              if "t" in v: v["age"] = round(time.time() - v.pop("t"), 1)
+              print("feeds", v["tried"])
+          if cells:
+              s, b = get(RELAY + "/near/put", {**me, "Content-Type": "application/json"}, json.dumps({"cells": done}).encode())
+              print("relay stored:", s)
+          PY
