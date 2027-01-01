@@ -160,7 +160,7 @@ button:focus-visible,a:focus-visible{outline:2px solid #60a5fa;outline-offset:2p
 <div id="hello" hidden style="position:fixed;inset:0;background:#0b1220;z-index:50;overflow-y:auto"></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v3.09.6 · Jan 1, 2027';
+const VERSION='beta v3.09.7 · Jan 1, 2027';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -330,7 +330,7 @@ const relayOn=()=>!!(FOL||ocode||uid),rh=()=>FOL?{'x-follow':FOL}:ocode?{'x-owne
 // While unreachable the Trip tab says so and gives the time of the data on screen, instead of silently showing an old copy.
 const NET={ok:ld('netok',0),bad:0,sv:0};
 function netMark(good){const n=Date.now();if(good){NET.ok=n;if(n-NET.sv>6e4){NET.sv=n;sv('netok',n)}}else NET.bad=n;offUi()}
-async function rcall(path,body,hdr){let r;try{r=await fetch(RELAY+path,{method:body?'POST':'GET',headers:{...(hdr||rh()),...(body?{'content-type':'application/json'}:{})},body:body?JSON.stringify(body):undefined})}catch(e){netMark(false);throw e}netMark(true);let j={};try{j=await r.json()}catch(e){}if(!hdr){if(j.error==='blocked')blocked=true;else if(r.ok)blocked=false}if(!r.ok)throw new Error('relay|'+(j.message||'Relay error '+r.status)+'|'+(j.error||''));return j}
+async function rcall(path,body,hdr){let r;try{r=await fetch(RELAY+path,{method:body?'POST':'GET',headers:{...(hdr||rh()),...(body?{'content-type':'application/json'}:{})},body:body?JSON.stringify(body):undefined})}catch(e){netMark(false);throw e}let j={};try{j=await r.json()}catch(e){}netMark(r.status<500&&r.status!==429||!!j.error&&!/^(daylimit|pace)$/.test(j.error));if(!hdr){if(j.error==='blocked')blocked=true;else if(r.ok)blocked=false}if(!r.ok)throw new Error('relay|'+(j.message||'Relay error '+r.status)+'|'+(j.error||''));return j}
 function units(add){const m=new Date().toISOString().slice(0,7);let u=ld('units',{m,n:0});if(u.m!==m)u={m,n:0};if(add){u.n+=add;sv('units',u)}return u.n}
 async function adb(path,q){if(!live())throw new Error('nokey');const R=relayOn();if(!R&&units()+2>CAP)throw new Error('cap');
   const go=()=>fetch((R?RELAY+'/adb':ADB)+path+(q?'?'+new URLSearchParams(q):''),{headers:R?rh():{'x-api-market-key':pkey()}});const gap=1300-(Date.now()-(adb.last||0));if(gap>0)await new Promise(z=>setTimeout(z,gap));let r=await go();adb.last=Date.now();if(r.status===429){await new Promise(z=>setTimeout(z,2500));r=await go();adb.last=Date.now()}if(!R&&(r.ok||r.status===204))units(2);if(R&&r.ok)blocked=false;try{if(R&&r.headers.get('x-cache')==='shared')adb.shMax=Math.max(adb.shMax||0,+(r.headers.get('x-age')||0))}catch(e){}

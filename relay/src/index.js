@@ -1,9 +1,12 @@
 import { DurableObject } from "cloudflare:workers";
 import { handle, cors } from "./core.js";
+import { gate, passed, count } from "./guard.js";
 
 export class Store extends DurableObject {
   async fetch(req) {
-    return handle(req, this.env, this.ctx.storage);
+    const n = await count(this.ctx.storage, req, Date.now());
+    const r = await handle(req, this.env, this.ctx.storage), headers = new Headers(r.headers); headers.set("x-day-n", String(n));
+    return new Response(r.body, { status: r.status, headers });
   }
 }
 
@@ -14,6 +17,7 @@ export default {
   async fetch(req, env) {
     if (new URL(req.url).pathname === "/cron") return new Response("not found", { status: 404 });
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(req) });
-    return env.STORE.get(env.STORE.idFromName("main")).fetch(req);
+    const stop = gate(req, Date.now()); if (stop) return stop;
+    return passed(req, await env.STORE.get(env.STORE.idFromName("main")).fetch(req), Date.now());
   },
 };
