@@ -57,12 +57,28 @@ export async function passed(req, res, now) {
 
 // ---- in the store: today's count and what asked for it. Kept in memory, written by the timer once a minute and every 20 requests.
 let RQ = null, unsaved = 0;
+// Early warning to the owner, once a day, long before DAY_MAX: 1,500 requests in an hour in all (one open app makes about 480), or
+// one phone with 300 in 10 minutes (an open app makes about 80). Who it was stays in memory only, and the notice does not say.
+export const WARN_HOUR = 1500, WARN_PHONE = 300;
+const HR = { h: 0, n: 0 }, TEN = { t: 0, by: new Map() }; let warn = "";
+function watch(req, p, now) {
+  if (p === "/cron") return;
+  const h = Math.floor(now / 36e5), t = Math.floor(now / 6e5), id = req.headers.get("x-owner") || req.headers.get("x-user") || req.headers.get("x-follow");
+  if (HR.h !== h) { HR.h = h; HR.n = 0; } if (TEN.t !== t) { TEN.t = t; TEN.by.clear(); }
+  if (++HR.n === WARN_HOUR) warn ||= "1,500 calls in an hour|One open app makes about 480. Close extra copies of the app.";
+  if (id) { const n = (TEN.by.get(id) || 0) + 1; TEN.by.set(id, n); if (n === WARN_PHONE) warn ||= "one phone made 300 calls in 10 min|Normal is about 80. Close the app on every device and open it once."; }
+}
+// taken by the timer: [title, text], or null
+export async function warnTake(st) {
+  if (!warn || !RQ) return null; const [a, b] = warn.split("|"); warn = "";
+  if (RQ.warned) return null; RQ.warned = true; await st.put("rq", RQ); return ["SERVER - " + a, b];
+}
 export async function count(st, req, now) {
   const d = utc(now), p = new URL(req.url).pathname, k = p.startsWith("/adb/") ? "/adb" : p.startsWith("/wh/") ? "/wh" : p === "/me" ? "/me" + howOf(req) : p;
   if (!RQ) { const s = await st.get("rq"); RQ ||= s || { day: d, n: 0, by: {} }; }
   if (RQ.day !== d) RQ = { day: d, n: 0, by: {}, last: { day: RQ.day, n: RQ.n } };
-  RQ.n++; RQ.by[k] = (RQ.by[k] || 0) + 1;
+  watch(req, p, now); RQ.n++; RQ.by[k] = (RQ.by[k] || 0) + 1;
   if (++unsaved >= 20 || p === "/cron") { unsaved = 0; await st.put("rq", RQ); }
   return RQ.n;
 }
-export const countInfo = () => RQ && { day: RQ.day, today: RQ.n, stopAt: DAY_MAX, limit: 100000, by: RQ.by, before: RQ.last || null };
+export const countInfo = () => RQ && { day: RQ.day, today: RQ.n, stopAt: DAY_MAX, limit: 100000, warned: !!RQ.warned, by: RQ.by, before: RQ.last || null };
