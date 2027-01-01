@@ -160,7 +160,7 @@ button:focus-visible,a:focus-visible{outline:2px solid #60a5fa;outline-offset:2p
 <div id="hello" hidden style="position:fixed;inset:0;background:#0b1220;z-index:50;overflow-y:auto"></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v3.09.8 · Jan 1, 2027';
+const VERSION='beta v3.09.9 · Jan 1, 2027';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -173,6 +173,12 @@ const LOOP=(()=>{try{const n=Date.now(),L=JSON.parse(localStorage.getItem('opens
 const rfetch=(u,o)=>held()?Promise.reject(new Error('held')):fetch(u,o);
 // how this copy was opened, without a name: new, reload or back, and from the Home Screen or a browser
 const HOW=(()=>{let t='new';try{t={reload:'reload',back_forward:'back'}[performance.getEntriesByType('navigation')[0].type]||'new'}catch(e){}return t+(/[?&]u=/.test(location.search)?'-update':'')+(navigator.standalone||matchMedia('(display-mode: standalone)').matches?'-home':'-browser')+(/iPhone|iPad/.test(navigator.userAgent)?'-phone':'-computer')})();
+// Why it keeps reopening: how this tab's page before this one ended (closed in order, by our own update, or cut off) and how long it lived.
+// Told to the server once per loop, as one word from a fixed list: no name, no code.
+{let end='first',age='none';const t0=Date.now(),put1=e=>{try{sessionStorage.setItem('tab',JSON.stringify({t:t0,e}))}catch(x){}};
+  try{const p=JSON.parse(sessionStorage.getItem('tab')||'null');if(p){const s=(t0-p.t)/1e3;end=p.e;age=s<3?'fast':s<60?'short':'long'}}catch(e){end='nostore'}
+  put1('cut');addEventListener('pagehide',()=>{let u='';try{u=sessionStorage.getItem('tabu')||'';sessionStorage.removeItem('tabu')}catch(e){}put1(u?'update':'hide')});
+  if(LOOP){let w=0;try{w=+localStorage.getItem('whyat')||0}catch(e){}if(Date.now()-w>6e4){try{localStorage.setItem('whyat',String(Date.now()))}catch(e){}fetch(RELAY+'/me?why='+HOW+'-'+end+'-'+age,{cache:'no-store'}).catch(()=>{})}}}
 const FOL=(()=>{try{const m=/[?&]f=([a-f0-9]{20})\b/.exec(location.search);if(m){localStorage.setItem('fol',m[1]);return m[1]}return localStorage.getItem('fol')||''}catch(e){return ''}})();
 const sv=(k,v)=>{if(FOL&&/^(flights|trip|fcache|rcache|marks|watch)$/.test(k))return;try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}if((k==='flights'||k==='trip'||k==='watch')&&window.syncSoon)window.syncSoon()};
 let marks=ld('marks',[]);let asOf='',hidden=['TEB'],mine=ld('mine','RDU'),items=[],ok=false;
@@ -1769,7 +1775,7 @@ async function updGo(want){const b=$('upd');if(b.dataset.busy)return;b.dataset.b
     try{if(window.caches){const H={headers:{'content-type':'text/html; charset=utf-8'}};for(const k of await caches.keys()){const c=await caches.open(k);await c.put('./index.html',new Response(txt,H));await c.put('./',new Response(txt,H))}}}catch(e){}
     if(want){if(!updQuiet())return fail();try{sessionStorage.setItem('updv',VIEW);sessionStorage.setItem('updy',Math.round(scrollY));sessionStorage.setItem('updt',want)}catch(e){return fail()}}
     // A new address each time: the plain one can still be answered with the previous page. The extra part is removed after loading.
-    const q=new URLSearchParams(location.search);q.set('u',Date.now());location.replace(location.pathname+'?'+q+location.hash)}catch(e){fail()}}
+    const q=new URLSearchParams(location.search);q.set('u',Date.now());try{sessionStorage.setItem('tabu','1')}catch(e){}location.replace(location.pathname+'?'+q+location.hash)}catch(e){fail()}}
 try{const q=new URLSearchParams(location.search);if(q.has('u')){q.delete('u');history.replaceState(null,'',location.pathname+(String(q)?'?'+q:'')+location.hash)}}catch(e){}
 try{const v=sessionStorage.getItem('updv');sessionStorage.removeItem('updv');if(v&&v!=='tr'&&['air','w','bk'].includes(v))go(v);const y=+sessionStorage.getItem('updy'),t0=touchAt;sessionStorage.removeItem('updy');if(y>0)[300,1500].forEach(d=>setTimeout(()=>{if(touchAt===t0)scrollTo(0,y)},d))}catch(e){}
 verCheck();document.addEventListener('visibilitychange',()=>{if(!document.hidden){backAt=Date.now();verCheck(true)}});window.addEventListener('focus',()=>verCheck());setTimeout(pushKeys,5000);setInterval(verCheck,60000);setInterval(offUi,30000);addEventListener('online',offUi);addEventListener('offline',offUi);

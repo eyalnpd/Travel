@@ -9,7 +9,7 @@ const KEEP_ON = /^\/(feed|feed\/want|near\/(want|put)|push\/next|wh\/.+)$/;
 const utc = (now) => new Date(now).toISOString().slice(0, 10);
 
 // how the app says it was opened (new, reload, back; Home Screen or browser; phone or computer): a fixed list, never a name
-const howOf = (req) => { const h = new URL(req.url).searchParams.get("how") || ""; return /^(new|reload|back)(-update)?-(home|browser)-(phone|computer)$/.test(h) ? " " + h : ""; };
+const howOf = (req) => { const q = new URL(req.url).searchParams, h = q.get("how") || "", w = q.get("why") || ""; if (/^(new|reload|back)(-update)?-(home|browser)-(phone|computer)-(first|nostore|cut|hide|update)-(none|fast|short|long)$/.test(w)) return " loop: " + w; return /^(new|reload|back)(-update)?-(home|browser)-(phone|computer)$/.test(h) ? " " + h : ""; };
 
 // ---- in the Worker
 // what this copy of the Worker saw, for /guard: counts only. It answers even when the store is over its limit.
