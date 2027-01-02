@@ -9,6 +9,16 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#0b1220">
 <link rel="manifest" href="manifest.webmanifest">
+<script>
+// Safari on a Mac can open this page out of sight again and again (seen Jan 1, 2027), also after its tab is closed. Nothing here asks for it.
+// While it does, hidden openings take away one possible reason after the other, 75 s each: 1 the web app manifest, 2 the app itself, 3 the service worker.
+// Never on a phone or tablet, never on a page someone can see. The step is part of the loop record below, so the last step seen is the one that ended it.
+(()=>{try{if(!document.hidden||/iPhone|iPad/.test(navigator.userAgent)||navigator.maxTouchPoints>1)return;
+const n=Date.now();let h=JSON.parse(localStorage.getItem('hloop')||'null');if(!h||!(n-h.last<6e4))h={t:n,c:0};h.last=n;h.c++;const s=(n-h.t)/1e3,k=h.c<7||s<75?0:s<150?1:s<225?2:3;
+localStorage.setItem('hloop',JSON.stringify(h));window.HSTEP=k;window.HRATE=Math.min(9,Math.round(h.c/Math.max(1,s)));
+if(k>=1)document.querySelector('link[rel=manifest]').remove();if(k>=2)window.QUIET=true;
+if(k>=3&&navigator.serviceWorker)navigator.serviceWorker.getRegistrations().then(R=>R.forEach(r=>r.unregister())).catch(()=>{})}catch(e){}})();
+</script>
 <link rel="apple-touch-icon" href="icon-180.png">
 <style>
 :root{--bg:#0b1220;--card:#141d33;--tx:#eef2ff;--mute:#a6b3d6}
@@ -160,7 +170,7 @@ button:focus-visible,a:focus-visible{outline:2px solid #60a5fa;outline-offset:2p
 <div id="hello" hidden style="position:fixed;inset:0;background:#0b1220;z-index:50;overflow-y:auto"></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v3.10.0 · Jan 1, 2027';
+const VERSION='beta v3.10.1 · Jan 1, 2027';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -180,7 +190,8 @@ const HOW=(()=>{let t='new';try{t={reload:'reload',back_forward:'back'}[performa
 {let end='first',age='none';const t0=Date.now(),put1=e=>{try{sessionStorage.setItem('tab',JSON.stringify({t:t0,e}))}catch(x){}};
   try{const p=JSON.parse(sessionStorage.getItem('tab')||'null');if(p){const s=(t0-p.t)/1e3;end=p.e;age=s<3?'fast':s<60?'short':'long'}}catch(e){end='nostore'}
   put1('cut');addEventListener('pagehide',()=>{let u='';try{u=sessionStorage.getItem('tabu')||'';sessionStorage.removeItem('tabu')}catch(e){}put1(u?'update':'hide')});
-  if(LOOP){let w=0;try{w=+localStorage.getItem('whyat')||0}catch(e){}if(Date.now()-w>6e4){try{localStorage.setItem('whyat',String(Date.now()))}catch(e){}fetch(RELAY+'/me?why='+HOW+'-'+end+'-'+age+'-'+(HID?'hidden':document.hasFocus()?'front':'behind')+'-'+(self!==top?'framed':self.opener?'opened':document.referrer?'linked':'direct')+'-'+(innerWidth<2||innerHeight<2?'nosize':innerWidth<500?'narrow':'wide')+'-'+(history.length>1?'used':'fresh'),{cache:'no-store'}).catch(()=>{})}}}
+  if(LOOP){let w=0;try{w=+localStorage.getItem('whyat')||0}catch(e){}const st=HID?String(window.HSTEP??''):'';let ws='';try{ws=localStorage.getItem('whyst')||''}catch(e){}if(Date.now()-w>6e4||st>ws){try{localStorage.setItem('whyat',String(Date.now()));localStorage.setItem('whyst',st)}catch(e){}fetch(RELAY+'/me?why='+HOW+'-'+end+'-'+age+'-'+(HID?'hidden':document.hasFocus()?'front':'behind')+'-'+(self!==top?'framed':self.opener?'opened':document.referrer?'linked':'direct')+'-'+(innerWidth<2||innerHeight<2?'nosize':innerWidth<500?'narrow':'wide')+'-'+(history.length>1?'used':'fresh')+(st?'-s'+st+'-r'+window.HRATE:''),{cache:'no-store'}).catch(()=>{})}}}
+if(window.QUIET){document.addEventListener('visibilitychange',()=>{if(!document.hidden)location.reload()});throw new Error('hidden copy, kept quiet')}
 const FOL=(()=>{try{const m=/[?&]f=([a-f0-9]{20})\b/.exec(location.search);if(m){localStorage.setItem('fol',m[1]);return m[1]}return localStorage.getItem('fol')||''}catch(e){return ''}})();
 const sv=(k,v)=>{if(FOL&&/^(flights|trip|fcache|rcache|marks|watch)$/.test(k))return;try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}if((k==='flights'||k==='trip'||k==='watch')&&window.syncSoon)window.syncSoon()};
 let marks=ld('marks',[]);let asOf='',hidden=['TEB'],mine=ld('mine','RDU'),items=[],ok=false;

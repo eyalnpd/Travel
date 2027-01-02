@@ -1,4 +1,4 @@
-const C='apt-v3.10.0',A=['./','./index.html','./manifest.webmanifest','./icon-192.png'];
+const C='apt-v3.10.1',A=['./','./index.html','./manifest.webmanifest','./icon-192.png'];
 const RELAY='https://travel-relay.eyal-6ba.workers.dev';
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>Promise.all(A.map(async a=>{const r=await fetch(a+'?n='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error(a);await c.put(a,r)}))))});
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
@@ -6,8 +6,11 @@ self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 // The limit covers the WHOLE file, not only its first bytes: half a page is a dark screen with an empty bar, because the script comes last.
 // The download goes on behind the saved copy and refreshes it. With no saved copy there is nothing better than to wait for the network.
 const saved=async(req,nav)=>{const o={ignoreSearch:true};for(const c of [await caches.open(C),caches]){const m=await c.match(req,o)||(nav?(await c.match('./index.html'))||(await c.match('./')):null);if(m)return m}return null};
+// More than 8 page openings in a minute is a loop, not a person: then the saved page is given and nothing is downloaded.
+let NV=[];
 self.addEventListener('fetch',e=>{const u=new URL(e.request.url);
 if(u.origin!==location.origin||e.request.method!=='GET')return;
+if(e.request.mode==='navigate'){const n=Date.now();NV=NV.filter(t=>n-t<6e4).slice(-9);NV.push(n);if(NV.length>8){e.respondWith(saved(e.request,true).then(r=>r||fetch(e.request)));return}}
 const nav=e.request.mode==='navigate',ctl=new AbortController(),stop=setTimeout(()=>ctl.abort(),60000);
   // The page itself is asked for under a new address each time: for up to 10 minutes after a release the host answers the plain one with the previous page.
 const net=(async()=>{const q=new URL(u);q.searchParams.set('n',Date.now());q.hash='';const r=await fetch(nav?q.href:e.request,{cache:'no-store',signal:ctl.signal}),body=await r.arrayBuffer();clearTimeout(stop);
