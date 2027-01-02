@@ -160,7 +160,7 @@ button:focus-visible,a:focus-visible{outline:2px solid #60a5fa;outline-offset:2p
 <div id="hello" hidden style="position:fixed;inset:0;background:#0b1220;z-index:50;overflow-y:auto"></div>
 <div class="ver" id="ver"></div>
 <script>
-const VERSION='beta v3.09.9 · Jan 1, 2027';
+const VERSION='beta v3.10.0 · Jan 1, 2027';
 const $=id=>document.getElementById(id);
 const FAA='https://nasstatus.faa.gov/api/airport-status-information';
 const NAMES={ATL:'Atlanta',ASE:'Aspen',BOS:'Boston Logan',CLT:'Charlotte Douglas',DEN:'Denver',DFW:'Dallas/Fort Worth',DTW:'Detroit',EWR:'Newark Liberty',FLL:'Fort Lauderdale',HNL:'Honolulu',IAD:'Washington Dulles',IAH:'Houston Bush',JFK:'New York JFK',LAS:'Las Vegas',LAX:'Los Angeles',LGA:'New York LaGuardia',MCO:'Orlando',MIA:'Miami',MSP:'Minneapolis',ORD:"Chicago O'Hare",MDW:'Chicago Midway',PHL:'Philadelphia',PHX:'Phoenix',RDU:'Raleigh-Durham',SAN:'San Diego',SEA:'Seattle-Tacoma',SFO:'San Francisco',SLC:'Salt Lake City',TPA:'Tampa'};
@@ -169,7 +169,9 @@ const ld=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){retu
 const RELAY='https://travel-relay.eyal-6ba.workers.dev';
 // A copy that keeps reopening itself (seen Jan 1, 2027: about 4 times a second, which used up the server's day) must not reach the server.
 // More than 6 openings in a minute or 20 in 10 minutes: no calls for a minute from this opening. One that stays open then goes on as usual.
-const LOOP=(()=>{try{const n=Date.now(),L=JSON.parse(localStorage.getItem('opens')||'[]').filter(t=>t<=n&&n-t<6e5);L.push(n);localStorage.setItem('opens',JSON.stringify(L.slice(-25)));return L.filter(t=>n-t<6e4).length>6||L.length>20?n:0}catch(e){return 0}})(),held=()=>LOOP>0&&Date.now()-LOOP<6e4;
+// A page nobody has looked at yet (loaded out of sight by the browser: preview, preload, page watcher) makes no calls. The first time it is seen it starts as usual.
+let SEEN=!document.hidden;const HID=!SEEN;
+const LOOP=(()=>{try{const n=Date.now(),K=HID?'hopens':'opens',L=JSON.parse(localStorage.getItem(K)||'[]').filter(t=>t<=n&&n-t<6e5);L.push(n);localStorage.setItem(K,JSON.stringify(L.slice(-25)));return L.filter(t=>n-t<6e4).length>6||L.length>20?n:0}catch(e){return 0}})(),held=()=>!SEEN||LOOP>0&&Date.now()-LOOP<6e4;
 const rfetch=(u,o)=>held()?Promise.reject(new Error('held')):fetch(u,o);
 // how this copy was opened, without a name: new, reload or back, and from the Home Screen or a browser
 const HOW=(()=>{let t='new';try{t={reload:'reload',back_forward:'back'}[performance.getEntriesByType('navigation')[0].type]||'new'}catch(e){}return t+(/[?&]u=/.test(location.search)?'-update':'')+(navigator.standalone||matchMedia('(display-mode: standalone)').matches?'-home':'-browser')+(/iPhone|iPad/.test(navigator.userAgent)?'-phone':'-computer')})();
@@ -178,7 +180,7 @@ const HOW=(()=>{let t='new';try{t={reload:'reload',back_forward:'back'}[performa
 {let end='first',age='none';const t0=Date.now(),put1=e=>{try{sessionStorage.setItem('tab',JSON.stringify({t:t0,e}))}catch(x){}};
   try{const p=JSON.parse(sessionStorage.getItem('tab')||'null');if(p){const s=(t0-p.t)/1e3;end=p.e;age=s<3?'fast':s<60?'short':'long'}}catch(e){end='nostore'}
   put1('cut');addEventListener('pagehide',()=>{let u='';try{u=sessionStorage.getItem('tabu')||'';sessionStorage.removeItem('tabu')}catch(e){}put1(u?'update':'hide')});
-  if(LOOP){let w=0;try{w=+localStorage.getItem('whyat')||0}catch(e){}if(Date.now()-w>6e4){try{localStorage.setItem('whyat',String(Date.now()))}catch(e){}fetch(RELAY+'/me?why='+HOW+'-'+end+'-'+age,{cache:'no-store'}).catch(()=>{})}}}
+  if(LOOP){let w=0;try{w=+localStorage.getItem('whyat')||0}catch(e){}if(Date.now()-w>6e4){try{localStorage.setItem('whyat',String(Date.now()))}catch(e){}fetch(RELAY+'/me?why='+HOW+'-'+end+'-'+age+'-'+(HID?'hidden':document.hasFocus()?'front':'behind')+'-'+(self!==top?'framed':self.opener?'opened':document.referrer?'linked':'direct')+'-'+(innerWidth<2||innerHeight<2?'nosize':innerWidth<500?'narrow':'wide')+'-'+(history.length>1?'used':'fresh'),{cache:'no-store'}).catch(()=>{})}}}
 const FOL=(()=>{try{const m=/[?&]f=([a-f0-9]{20})\b/.exec(location.search);if(m){localStorage.setItem('fol',m[1]);return m[1]}return localStorage.getItem('fol')||''}catch(e){return ''}})();
 const sv=(k,v)=>{if(FOL&&/^(flights|trip|fcache|rcache|marks|watch)$/.test(k))return;try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}if((k==='flights'||k==='trip'||k==='watch')&&window.syncSoon)window.syncSoon()};
 let marks=ld('marks',[]);let asOf='',hidden=['TEB'],mine=ld('mine','RDU'),items=[],ok=false;
@@ -1780,7 +1782,9 @@ try{const q=new URLSearchParams(location.search);if(q.has('u')){q.delete('u');hi
 try{const v=sessionStorage.getItem('updv');sessionStorage.removeItem('updv');if(v&&v!=='tr'&&['air','w','bk'].includes(v))go(v);const y=+sessionStorage.getItem('updy'),t0=touchAt;sessionStorage.removeItem('updy');if(y>0)[300,1500].forEach(d=>setTimeout(()=>{if(touchAt===t0)scrollTo(0,y)},d))}catch(e){}
 verCheck();document.addEventListener('visibilitychange',()=>{if(!document.hidden){backAt=Date.now();verCheck(true)}});window.addEventListener('focus',()=>verCheck());setTimeout(pushKeys,5000);setInterval(verCheck,60000);setInterval(offUi,30000);addEventListener('online',offUi);addEventListener('offline',offUi);
 if(!FOL)loadFlights(true);
-if(held())setTimeout(()=>{if(FOL)folLoad();else{syncPull();if(relayOn())meLoad().catch(()=>{});loadFlights(true)}refresh();loadOutlook()},61000);
+if(held()){const late=()=>{if(FOL)folLoad();else{syncPull();if(relayOn())meLoad().catch(()=>{});loadFlights(true)}refresh();loadOutlook()};
+  const wait1=()=>LOOP?setTimeout(late,Math.max(0,61000-(Date.now()-LOOP))):late();
+  if(SEEN)wait1();else document.addEventListener('visibilitychange',function f(){if(document.hidden)return;document.removeEventListener('visibilitychange',f);SEEN=true;wait1()})}
 if(!uname&&!FOL&&!HS&&!(uid&&!ocode)){$('welcome').hidden=false;$('welcome').style.display='flex'}
 $('ktest').onclick=()=>{if(pkey())testKey();else $('kst').textContent='No key saved yet.'};
 $('clr').onclick=()=>{const b=$('clr');if(!b.dataset.arm){b.dataset.arm='1';b.textContent='Tap again to clear';b.classList.add('x');setTimeout(()=>{delete b.dataset.arm;b.textContent='Clear trip';b.classList.remove('x')},4000);return}
